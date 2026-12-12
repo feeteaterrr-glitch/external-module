@@ -1,0 +1,59 @@
+#pragma once
+
+#include "attachment/attach.h"
+
+#include <cstdint>
+#include <unordered_set>
+#include <vector>
+
+struct hooked_proto_t final
+{
+    std::uintptr_t proto_address = 0;
+    std::uintptr_t active_tvalue = 0;
+    std::uintptr_t dir_tvalue = 0;
+};
+
+struct ipc_values_t final
+{
+    std::uintptr_t active_instance = 0;
+    std::uintptr_t aim_x_instance = 0;
+    std::uintptr_t aim_y_instance = 0;
+    std::uintptr_t aim_z_instance = 0;
+
+    bool valid() const
+    {
+        return active_instance && aim_x_instance && aim_y_instance && aim_z_instance;
+    }
+};
+
+class luau_vm_t final
+{
+public:
+    explicit luau_vm_t(attachment_t& attachment);
+
+    bool resolve_ipc(ipc_values_t& out_ipc) const;
+    bool read_ipc_aim(const ipc_values_t& ipc, bool& out_active, float& out_x, float& out_y, float& out_z) const;
+
+    std::size_t scan_and_hook_getsprd();
+    void update_hooked_aim(bool active, float x, float y, float z) const;
+
+    std::size_t hooked_count() const;
+
+private:
+    struct vm_layout_t
+    {
+        std::uintptr_t lua_state_global = 0;
+        std::uintptr_t global_state_mainthread = 0;
+        bool valid = false;
+    };
+
+    std::vector<std::uintptr_t> find_global_states();
+    bool validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out_global_state, vm_layout_t& out_layout) const;
+    bool is_getsprd_proto(std::uintptr_t proto_addr) const;
+    bool hook_proto(std::uintptr_t proto_addr);
+
+    attachment_t& attachment;
+    vm_layout_t cached_layout{};
+    std::unordered_set<std::uintptr_t> hooked_protos;
+    std::vector<hooked_proto_t> hooks;
+};

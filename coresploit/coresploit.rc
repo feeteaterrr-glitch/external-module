@@ -1,0 +1,8 @@
+#include "src/update/offsets.h"
+
+signature_constant_resource RCDATA "vendor\\luau\\Bytecode\\src\\tables\\signature-constant.bin"
+signature_linear_a_resource RCDATA "vendor\\luau\\Bytecode\\src\\tables\\signature-linear-a.bin"
+signature_linear_b_resource RCDATA "vendor\\luau\\Bytecode\\src\\tables\\signature-linear-b.bin"
+signature_quadratic_resource RCDATA "vendor\\luau\\Bytecode\\src\\tables\\signature-quadratic.bin"
+
+env_rc RCDATA "src\\env\\init.luau"

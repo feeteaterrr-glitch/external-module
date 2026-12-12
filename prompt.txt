@@ -1,0 +1,1 @@
+very nice! as for the build, don't worry i can use github actions for this, i just need a workflow real quick.

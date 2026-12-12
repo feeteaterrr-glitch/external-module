@@ -1,0 +1,1 @@
+this is a working script for the roblox game Criminality, it's supposed to be an example of how the silent aim is supposed to work in the external, if possible.

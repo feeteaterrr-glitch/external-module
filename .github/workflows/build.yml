@@ -1,0 +1,46 @@
+name: Build coresploit
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build solution (Release | x64)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -property installationPath
+          $toolsetArgs = @()
+          if (-not (Get-ChildItem "$vsPath\MSBuild\Microsoft\VC\*\Platforms\x64\PlatformToolsets\v145" -ErrorAction SilentlyContinue)) {
+            Write-Host "v145 toolset not found on runner, overriding PlatformToolset to v143"
+            $toolsetArgs = @("/p:PlatformToolset=v143")
+          }
+          msbuild coresploit.sln /m /p:Configuration=Release /p:Platform=x64 @toolsetArgs
+
+      - name: Stage release bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $exe = Get-ChildItem -Filter "coresploit.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "coresploit.exe not found after build" }
+          Copy-Item $exe.FullName "dist\coresploit.exe"
+          Copy-Item "main.luau" "dist\main.luau"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coresploit-win64
+          path: dist/

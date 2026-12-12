@@ -1,0 +1,541 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="src">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000001}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000002}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\attachment">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000003}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\execution">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000004}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\memory">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000005}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\update">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000006}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\env">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000001f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000007}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\zstd">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000008}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Ast">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000009}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Bytecode">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000000a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Common">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000000b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Compiler">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000000c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\VM">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000000d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\zstd\include">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000000e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\zstd\lib">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000000f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Ast\include">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000010}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Ast\src">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000011}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Bytecode\include">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000012}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Bytecode\src">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000013}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Common\include">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000014}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Common\src">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000015}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Compiler\include">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000016}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Compiler\src">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000017}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\VM\include">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000018}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\VM\src">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-000000000019}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Ast\include\Luau">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000001a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Bytecode\include\Luau">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000001b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Common\include\Luau">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000001c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Compiler\include\Luau">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000001d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="vendor\luau\Bytecode\src\tables">
+      <UniqueIdentifier>{a17e6682-cb29-48d1-94df-00000000001e}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\attachment\attach.cpp">
+      <Filter>src\attachment</Filter>
+    </ClCompile>
+    <ClCompile Include="src\execution\execute.cpp">
+      <Filter>src\execution</Filter>
+    </ClCompile>
+    <ClCompile Include="src\main.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\memory\memory.cpp">
+      <Filter>src\memory</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Ast\src\Allocator.cpp">
+      <Filter>vendor\luau\Ast\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Ast\src\Ast.cpp">
+      <Filter>vendor\luau\Ast\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Ast\src\Confusables.cpp">
+      <Filter>vendor\luau\Ast\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Ast\src\Cst.cpp">
+      <Filter>vendor\luau\Ast\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Ast\src\Lexer.cpp">
+      <Filter>vendor\luau\Ast\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Ast\src\Location.cpp">
+      <Filter>vendor\luau\Ast\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Ast\src\Parser.cpp">
+      <Filter>vendor\luau\Ast\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Ast\src\PrettyPrinter.cpp">
+      <Filter>vendor\luau\Ast\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Bytecode\src\BytecodeBuilder.cpp">
+      <Filter>vendor\luau\Bytecode\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Bytecode\src\BytecodeDump.cpp">
+      <Filter>vendor\luau\Bytecode\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Bytecode\src\BytecodeGraph.cpp">
+      <Filter>vendor\luau\Bytecode\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Bytecode\src\Sccp.cpp">
+      <Filter>vendor\luau\Bytecode\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Common\src\BytecodeWire.cpp">
+      <Filter>vendor\luau\Common\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Common\src\StringUtils.cpp">
+      <Filter>vendor\luau\Common\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Common\src\TimeTrace.cpp">
+      <Filter>vendor\luau\Common\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Compiler\src\BuiltinFolding.cpp">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Compiler\src\Builtins.cpp">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Compiler\src\Compiler.cpp">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Compiler\src\ConstantFolding.cpp">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Compiler\src\CostModel.cpp">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Compiler\src\lcode.cpp">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Compiler\src\TableShape.cpp">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Compiler\src\Types.cpp">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Compiler\src\ValueTracking.cpp">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lapi.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\laux.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbaselib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbitlib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbuffer.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbuflib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbuiltins.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lclass.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lclasslib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lcorolib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ldblib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ldebug.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ldo.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lfunc.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lgc.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lgcdebug.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\linit.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lmathlib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lmem.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lnumprint.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lobject.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\loslib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lperf.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lstate.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lstring.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lstrlib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ltable.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ltablib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ltm.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ludata.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lutf8lib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lveclib.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lvector.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lvmexecute.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lvmload.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lvmutils.cpp">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\attachment\attach.h">
+      <Filter>src\attachment</Filter>
+    </ClInclude>
+    <ClInclude Include="src\execution\execute.h">
+      <Filter>src\execution</Filter>
+    </ClInclude>
+    <ClInclude Include="src\memory\memory.h">
+      <Filter>src\memory</Filter>
+    </ClInclude>
+    <ClInclude Include="src\update\offsets.h">
+      <Filter>src\update</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Allocator.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Ast.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Confusables.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Cst.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Lexer.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Location.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\ParseOptions.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Parser.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\ParseResult.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Ast\include\Luau\PrettyPrinter.h">
+      <Filter>vendor\luau\Ast\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeBuilder.h">
+      <Filter>vendor\luau\Bytecode\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeCallInliner.h">
+      <Filter>vendor\luau\Bytecode\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeDump.h">
+      <Filter>vendor\luau\Bytecode\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeGraph.h">
+      <Filter>vendor\luau\Bytecode\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeOps.h">
+      <Filter>vendor\luau\Bytecode\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeSlotAllocation.h">
+      <Filter>vendor\luau\Bytecode\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeValidation.h">
+      <Filter>vendor\luau\Bytecode\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\Sccp.h">
+      <Filter>vendor\luau\Bytecode\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\src\BytecodeGraphParser.h">
+      <Filter>vendor\luau\Bytecode\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Bytecode\src\BytecodeGraphSerializer.h">
+      <Filter>vendor\luau\Bytecode\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\Bytecode.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\BytecodeUtils.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\BytecodeWire.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\Common.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\DenseHash.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\ExperimentalFlags.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\HashUtil.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\InsertionOrderedMap.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\ScopedSeenSet.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\SmallVector.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\StringUtils.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\TimeTrace.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\Variant.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Common\include\Luau\VecDeque.h">
+      <Filter>vendor\luau\Common\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\include\luacode.h">
+      <Filter>vendor\luau\Compiler\include</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\include\Luau\Compiler.h">
+      <Filter>vendor\luau\Compiler\include\Luau</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\src\BuiltinFolding.h">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\src\Builtins.h">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\src\ConstantFolding.h">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\src\CostModel.h">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\src\TableShape.h">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\src\Types.h">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\src\Utils.h">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\Compiler\src\ValueTracking.h">
+      <Filter>vendor\luau\Compiler\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\include\lua.h">
+      <Filter>vendor\luau\VM\include</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\include\luaconf.h">
+      <Filter>vendor\luau\VM\include</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\include\lualib.h">
+      <Filter>vendor\luau\VM\include</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lapi.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lbuffer.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lbuiltins.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lbytecode.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lclass.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lcommon.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\ldebug.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\ldo.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lfunc.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lgc.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lmem.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lnumutils.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lobject.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lstate.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lstring.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\ltable.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\ltm.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\ludata.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lvector.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\luau\VM\src\lvm.h">
+      <Filter>vendor\luau\VM\src</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\zstd\include\xxhash.h">
+      <Filter>vendor\zstd\include</Filter>
+    </ClInclude>
+    <ClInclude Include="vendor\zstd\include\zstd.h">
+      <Filter>vendor\zstd\include</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="src\memory\luck.asm">
+      <Filter>src\memory</Filter>
+    </MASM>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="src\env\init.luau">
+      <Filter>src\env</Filter>
+    </None>
+    <None Include="vendor\zstd\lib\zstd_static.lib">
+      <Filter>vendor\zstd\lib</Filter>
+    </None>
+    <None Include="vendor\luau\Bytecode\src\tables\signature-constant.bin">
+      <Filter>vendor\luau\Bytecode\src\tables</Filter>
+    </None>
+    <None Include="vendor\luau\Bytecode\src\tables\signature-linear-a.bin">
+      <Filter>vendor\luau\Bytecode\src\tables</Filter>
+    </None>
+    <None Include="vendor\luau\Bytecode\src\tables\signature-linear-b.bin">
+      <Filter>vendor\luau\Bytecode\src\tables</Filter>
+    </None>
+    <None Include="vendor\luau\Bytecode\src\tables\signature-quadratic.bin">
+      <Filter>vendor\luau\Bytecode\src\tables</Filter>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="coresploit.rc" />
+  </ItemGroup>
+</Project>

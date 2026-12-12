@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>18.0</VCProjectVersion>
+    <ProjectGuid>{7D8AB510-31F7-4B51-95FD-181263D8D3E5}</ProjectGuid>
+    <RootNamespace>coresploit</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>MultiByte</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
+  </ImportGroup>
+  <ImportGroup Label="Shared" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>src;vendor\luau\Common\include;vendor\luau\Ast\include;vendor\luau\Compiler\include;vendor\luau\Bytecode\include;vendor\zstd\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>NDEBUG;NOMINMAX;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <AdditionalLibraryDirectories>vendor\zstd\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>zstd_static.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src\attachment\attach.cpp" />
+    <ClCompile Include="src\execution\execute.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\memory\memory.cpp" />
+    <ClCompile Include="src\vm\luau_vm.cpp" />
+    <ClCompile Include="vendor\luau\Ast\src\Allocator.cpp" />
+    <ClCompile Include="vendor\luau\Ast\src\Ast.cpp" />
+    <ClCompile Include="vendor\luau\Ast\src\Confusables.cpp" />
+    <ClCompile Include="vendor\luau\Ast\src\Cst.cpp" />
+    <ClCompile Include="vendor\luau\Ast\src\Lexer.cpp" />
+    <ClCompile Include="vendor\luau\Ast\src\Location.cpp" />
+    <ClCompile Include="vendor\luau\Ast\src\Parser.cpp" />
+    <ClCompile Include="vendor\luau\Ast\src\PrettyPrinter.cpp" />
+    <ClCompile Include="vendor\luau\Bytecode\src\BytecodeBuilder.cpp" />
+    <ClCompile Include="vendor\luau\Bytecode\src\BytecodeDump.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Bytecode\src\BytecodeGraph.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Bytecode\src\Sccp.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Common\src\BytecodeWire.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\Common\src\StringUtils.cpp" />
+    <ClCompile Include="vendor\luau\Common\src\TimeTrace.cpp" />
+    <ClCompile Include="vendor\luau\Compiler\src\BuiltinFolding.cpp" />
+    <ClCompile Include="vendor\luau\Compiler\src\Builtins.cpp" />
+    <ClCompile Include="vendor\luau\Compiler\src\Compiler.cpp" />
+    <ClCompile Include="vendor\luau\Compiler\src\ConstantFolding.cpp" />
+    <ClCompile Include="vendor\luau\Compiler\src\CostModel.cpp" />
+    <ClCompile Include="vendor\luau\Compiler\src\lcode.cpp" />
+    <ClCompile Include="vendor\luau\Compiler\src\TableShape.cpp" />
+    <ClCompile Include="vendor\luau\Compiler\src\Types.cpp" />
+    <ClCompile Include="vendor\luau\Compiler\src\ValueTracking.cpp" />
+    <ClCompile Include="vendor\luau\VM\src\lapi.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\laux.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbaselib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbitlib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbuffer.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbuflib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lbuiltins.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lclass.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lclasslib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lcorolib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ldblib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ldebug.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ldo.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lfunc.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lgc.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lgcdebug.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\linit.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lmathlib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lmem.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lnumprint.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lobject.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\loslib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lperf.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lstate.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lstring.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lstrlib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ltable.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ltablib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ltm.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\ludata.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lutf8lib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lveclib.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lvector.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lvmexecute.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lvmload.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="vendor\luau\VM\src\lvmutils.cpp">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\attachment\attach.h" />
+    <ClInclude Include="src\execution\execute.h" />
+    <ClInclude Include="src\memory\memory.h" />
+    <ClInclude Include="src\update\offsets.h" />
+    <ClInclude Include="src\vm\luau_vm.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Allocator.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Ast.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Confusables.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Cst.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Lexer.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Location.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\ParseOptions.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\Parser.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\ParseResult.h" />
+    <ClInclude Include="vendor\luau\Ast\include\Luau\PrettyPrinter.h" />
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeBuilder.h" />
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeCallInliner.h" />
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeDump.h" />
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeGraph.h" />
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeOps.h" />
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeSlotAllocation.h" />
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\BytecodeValidation.h" />
+    <ClInclude Include="vendor\luau\Bytecode\include\Luau\Sccp.h" />
+    <ClInclude Include="vendor\luau\Bytecode\src\BytecodeGraphParser.h" />
+    <ClInclude Include="vendor\luau\Bytecode\src\BytecodeGraphSerializer.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\Bytecode.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\BytecodeUtils.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\BytecodeWire.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\Common.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\DenseHash.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\ExperimentalFlags.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\HashUtil.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\InsertionOrderedMap.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\ScopedSeenSet.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\SmallVector.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\StringUtils.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\TimeTrace.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\Variant.h" />
+    <ClInclude Include="vendor\luau\Common\include\Luau\VecDeque.h" />
+    <ClInclude Include="vendor\luau\Compiler\include\luacode.h" />
+    <ClInclude Include="vendor\luau\Compiler\include\Luau\Compiler.h" />
+    <ClInclude Include="vendor\luau\Compiler\src\BuiltinFolding.h" />
+    <ClInclude Include="vendor\luau\Compiler\src\Builtins.h" />
+    <ClInclude Include="vendor\luau\Compiler\src\ConstantFolding.h" />
+    <ClInclude Include="vendor\luau\Compiler\src\CostModel.h" />
+    <ClInclude Include="vendor\luau\Compiler\src\TableShape.h" />
+    <ClInclude Include="vendor\luau\Compiler\src\Types.h" />
+    <ClInclude Include="vendor\luau\Compiler\src\Utils.h" />
+    <ClInclude Include="vendor\luau\Compiler\src\ValueTracking.h" />
+    <ClInclude Include="vendor\luau\VM\include\lua.h" />
+    <ClInclude Include="vendor\luau\VM\include\luaconf.h" />
+    <ClInclude Include="vendor\luau\VM\include\lualib.h" />
+    <ClInclude Include="vendor\luau\VM\src\lapi.h" />
+    <ClInclude Include="vendor\luau\VM\src\lbuffer.h" />
+    <ClInclude Include="vendor\luau\VM\src\lbuiltins.h" />
+    <ClInclude Include="vendor\luau\VM\src\lbytecode.h" />
+    <ClInclude Include="vendor\luau\VM\src\lclass.h" />
+    <ClInclude Include="vendor\luau\VM\src\lcommon.h" />
+    <ClInclude Include="vendor\luau\VM\src\ldebug.h" />
+    <ClInclude Include="vendor\luau\VM\src\ldo.h" />
+    <ClInclude Include="vendor\luau\VM\src\lfunc.h" />
+    <ClInclude Include="vendor\luau\VM\src\lgc.h" />
+    <ClInclude Include="vendor\luau\VM\src\lmem.h" />
+    <ClInclude Include="vendor\luau\VM\src\lnumutils.h" />
+    <ClInclude Include="vendor\luau\VM\src\lobject.h" />
+    <ClInclude Include="vendor\luau\VM\src\lstate.h" />
+    <ClInclude Include="vendor\luau\VM\src\lstring.h" />
+    <ClInclude Include="vendor\luau\VM\src\ltable.h" />
+    <ClInclude Include="vendor\luau\VM\src\ltm.h" />
+    <ClInclude Include="vendor\luau\VM\src\ludata.h" />
+    <ClInclude Include="vendor\luau\VM\src\lvector.h" />
+    <ClInclude Include="vendor\luau\VM\src\lvm.h" />
+    <ClInclude Include="vendor\zstd\include\xxhash.h" />
+    <ClInclude Include="vendor\zstd\include\zstd.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="src\memory\luck.asm" />
+    <None Include="src\env\init.luau" />
+    <None Include="vendor\zstd\lib\zstd_static.lib" />
+    <None Include="vendor\luau\Bytecode\src\tables\signature-constant.bin" />
+    <None Include="vendor\luau\Bytecode\src\tables\signature-linear-a.bin" />
+    <None Include="vendor\luau\Bytecode\src\tables\signature-linear-b.bin" />
+    <None Include="vendor\luau\Bytecode\src\tables\signature-quadratic.bin" />
+    <ResourceCompile Include="coresploit.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
+  </ImportGroup>
+</Project>
