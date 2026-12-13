@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -876,6 +877,16 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
     std::size_t pages_walked = 0;
     std::size_t blocks_checked = 0;
+    std::size_t fn_blocks = 0;
+    std::size_t fn_isc0 = 0;
+    std::size_t fn_isc1 = 0;
+    std::size_t fn_nups13 = 0;
+    std::size_t fn_up0_ud = 0;
+    std::size_t fn_const_hit = 0;
+    std::map<int, std::size_t> nups_hist;
+    std::map<int, std::size_t> up0_hist;
+    std::unordered_set<std::uintptr_t> probed_protos;
+    std::vector<std::uint8_t> page_buf;
 
     for (std::size_t gs_index = 0; gs_index < global_states.size(); ++gs_index)
     {
@@ -909,109 +920,221 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                   << " cb=" << ((cb_userdata || cb_onallocate) ? "live" : "zero")
                   << " gc_list=" << ((gs_allpages || gs_allgcopages) ? "live" : "zero") << '\n';
 
-        auto page = gs_allgcopages;
-        const char* page_source = "allgcopages";
-
-        std::cout << "[scan] global_state=0x" << std::hex << global_state
-                  << " allgcopages_addr=0x" << (global_state + offsets::luau_vm::global_state_allgcopages)
-                  << " page=0x" << page << std::dec << '\n';
-
-        if (page < 0x10000 || page >= 0x7ff000000000ULL)
+        struct page_head_t
         {
-            std::cout << "[scan] falling back to allpages at 0x" << std::hex
-                      << (global_state + offsets::luau_vm::global_state_allpages)
-                      << " page=0x" << gs_allpages << std::dec << '\n';
-            page = gs_allpages;
-            page_source = "allpages";
+            std::uintptr_t address;
+            std::uintptr_t field;
+            const char* label;
+        };
+
+        const auto page_shaped = [&](std::uintptr_t candidate) -> bool
+        {
+            if (candidate < 0x10000 || candidate >= 0x7ff000000000ULL)
+                return false;
+
+            const auto ps = memory.read<std::int32_t>(candidate + offsets::luau_vm::page_size);
+            const auto bs = memory.read<std::int32_t>(candidate + offsets::luau_vm::page_block_size);
+            const auto bb = memory.read<std::int32_t>(candidate + offsets::luau_vm::page_busy_blocks);
+            return ps >= 0x40 && ps <= 0x100000 && bs >= 0x10 && bs <= ps && bb >= 0 && bb <= ps / bs;
+        };
+
+        std::vector<page_head_t> heads{
+            {gs_allgcopages, offsets::luau_vm::global_state_allgcopages, "allgcopages"},
+            {gs_allpages, offsets::luau_vm::global_state_allpages, "allpages"},
+            {gs_sweepgcopage, offsets::luau_vm::global_state_sweepgcopage, "sweepgcopage"},
+        };
+
+        for (std::uintptr_t gso = 0x40; gso <= 0x600; gso += sizeof(std::uintptr_t))
+        {
+            const auto value = memory.read<std::uintptr_t>(global_state + gso);
+            if (!page_shaped(value))
+                continue;
+
+            bool known = false;
+            for (const auto& head : heads)
+                known = known || head.address == value;
+
+            if (!known)
+                heads.push_back({value, gso, "shape-scan"});
         }
 
-        if (page < 0x10000 || page >= 0x7ff000000000ULL)
+        std::cout << "[scan] global_state=0x" << std::hex << global_state << std::dec
+                  << " page_heads=" << heads.size() << '\n';
+
+        std::unordered_set<std::uintptr_t> visited_pages;
+        std::size_t pages_this_state = 0;
+        bool first_page_logged = false;
+
+        const std::array<std::pair<std::uintptr_t, const char*>, 4> links{{
+            {offsets::luau_vm::page_next, "listnext+0x18"},
+            {0x8, "next+0x8"},
+            {0x10, "listprev+0x10"},
+            {0x0, "prev+0x0"},
+        }};
+
+        for (const auto& head : heads)
         {
-            std::cout << "[scan] both allgcopages (+0x"
-                      << std::hex << offsets::luau_vm::global_state_allgcopages
-                      << ") and allpages (+0x" << offsets::luau_vm::global_state_allpages
-                      << ") are empty for global_state=0x" << global_state << std::dec << ", skipping\n";
-            continue;
-        }
-
-        std::cout << "[scan] walking " << page_source << " head=0x" << std::hex << page << std::dec << '\n';
-
-        for (std::size_t page_count = 0; page >= 0x10000 && page < 0x7ff000000000ULL && page_count < 4096; ++page_count)
-        {
-            ++pages_walked;
-            const auto next_page = memory.read<std::uintptr_t>(page + offsets::luau_vm::page_next);
-            const auto page_size = memory.read<std::int32_t>(page + offsets::luau_vm::page_size);
-            const auto block_size = memory.read<std::int32_t>(page + offsets::luau_vm::page_block_size);
-            const auto busy_blocks = memory.read<std::int32_t>(page + offsets::luau_vm::page_busy_blocks);
-
-            if (page_count < 20)
+            if (!page_shaped(head.address))
             {
-                std::cout << "[scan] page[" << page_count << "] addr=0x" << std::hex << page
-                          << " next=0x" << next_page << std::dec
-                          << " size=" << page_size << " block_size=" << block_size
-                          << " busy=" << busy_blocks << '\n';
-
-                if (page_size < 0x40 || page_size > 0x10000 || block_size < 0x30 || block_size > page_size ||
-                    busy_blocks < 0 || busy_blocks > page_size / block_size)
-                {
-                    std::cout << "[scan] page struct mismatch at 0x" << std::hex << page << std::dec
-                              << ": page_size/block_size/busy_blocks do not fit lua_Page "
-                                 "(next=0x18 size=0x20 block=0x24 busy=0x34)\n";
-                }
+                std::cout << "[scan] head " << head.label << " +0x" << std::hex << head.field
+                          << "=0x" << head.address << std::dec << " not page-shaped, skipped\n";
+                continue;
             }
 
-            if (busy_blocks > 0 && block_size >= min_closure_up0_size && block_size <= page_size && page_size <= 0x10000)
+            for (const auto& link : links)
             {
-                std::vector<std::uint8_t> page_buf(static_cast<std::size_t>(page_size));
-                if (memory.read_bytes(page, page_buf.data(), page_buf.size()))
+                auto page = head.address;
+                std::size_t hops = 0;
+
+                while (page_shaped(page) && hops < 4096)
                 {
-                    for (std::int32_t off = static_cast<std::int32_t>(offsets::luau_vm::page_data);
-                         off + block_size <= page_size;
-                         off += block_size)
+                    ++hops;
+                    if (!visited_pages.insert(page).second)
+                        break;
+
+                    ++pages_walked;
+
+                    const auto page_size = memory.read<std::int32_t>(page + offsets::luau_vm::page_size);
+                    const auto block_size = memory.read<std::int32_t>(page + offsets::luau_vm::page_block_size);
+                    const auto busy_blocks = memory.read<std::int32_t>(page + offsets::luau_vm::page_busy_blocks);
+
+                    if (!first_page_logged)
                     {
-                        ++blocks_checked;
-                        const auto* block = page_buf.data() + off;
-                        const auto tt = block[offsets::luau_vm::gc_tt];
-                        if (tt != kLuaTFunction)
-                            continue;
+                        std::cout << "[scan] head page 0x" << std::hex << page
+                                  << " +0x0=0x" << memory.read<std::uintptr_t>(page + 0x0)
+                                  << " +0x8=0x" << memory.read<std::uintptr_t>(page + 0x8)
+                                  << " +0x10=0x" << memory.read<std::uintptr_t>(page + 0x10)
+                                  << " +0x18=0x" << memory.read<std::uintptr_t>(page + 0x18)
+                                  << std::dec << '\n';
+                        first_page_logged = true;
+                    }
 
-                        const auto isc = block[offsets::luau_vm::closure_isc];
-                        const auto nups = block[offsets::luau_vm::closure_nupvalues];
-                        if (isc != 0 || nups != kGetSprdNups)
-                            continue;
+                    if (pages_this_state < 20)
+                    {
+                        std::cout << "[scan] page[" << pages_this_state << "] src=" << head.label
+                                  << " via=" << link.second
+                                  << " addr=0x" << std::hex << page << std::dec
+                                  << " size=" << page_size << " block_size=" << block_size
+                                  << " busy=" << busy_blocks << '\n';
+                    }
+                    ++pages_this_state;
 
-                        const auto up0_tt = *reinterpret_cast<const std::int32_t*>(
-                            block + offsets::luau_vm::closure_l_uprefs + offsets::luau_vm::tvalue_tag
-                        );
-                        if (up0_tt != kLuaTUserdata)
-                            continue;
+                    if (busy_blocks <= 0 || block_size < min_closure_up0_size ||
+                        block_size > page_size || page_size > 0x10000)
+                    {
+                        page = memory.read<std::uintptr_t>(page + link.first);
+                        continue;
+                    }
 
-                        const auto proto = *reinterpret_cast<const std::uintptr_t*>(block + offsets::luau_vm::closure_l_p);
-                        if (proto < 0x10000 || hooked_protos.contains(proto))
-                            continue;
-
-                        std::cout << "[scan] found target closure candidate proto=0x" << std::hex << proto << std::dec << '\n';
-
-                        const bool getsprd = is_getsprd_proto(proto);
-                        std::cout << "[scan] is_getsprd_proto(" << std::hex << proto << ") = " << (getsprd ? "true" : "false") << std::dec << '\n';
-
-                        if (getsprd && hook_proto(proto))
+                    page_buf.resize(static_cast<std::size_t>(page_size));
+                    if (memory.read_bytes(page, page_buf.data(), page_buf.size()))
+                    {
+                        for (std::int32_t off = static_cast<std::int32_t>(offsets::luau_vm::page_data);
+                             off + block_size <= page_size;
+                             off += block_size)
                         {
-                            std::cout << "[+] successfully hooked proto=0x" << std::hex << proto << std::dec << '\n';
-                            hooked_protos.insert(proto);
-                            ++newly_hooked;
+                            ++blocks_checked;
+                            const auto* block = page_buf.data() + off;
+                            if (block[offsets::luau_vm::gc_tt] != kLuaTFunction)
+                                continue;
+
+                            ++fn_blocks;
+
+                            const auto isc = block[offsets::luau_vm::closure_isc];
+                            const auto nups = block[offsets::luau_vm::closure_nupvalues];
+
+                            if (isc != 0)
+                            {
+                                ++fn_isc1;
+                                continue;
+                            }
+
+                            ++fn_isc0;
+                            ++nups_hist[static_cast<int>(nups)];
+                            if (nups == kGetSprdNups)
+                                ++fn_nups13;
+
+                            std::int32_t up0_tt = -1;
+                            if (nups > 0)
+                            {
+                                up0_tt = *reinterpret_cast<const std::int32_t*>(
+                                    block + offsets::luau_vm::closure_l_uprefs + offsets::luau_vm::tvalue_tag
+                                );
+                                ++up0_hist[up0_tt];
+                                if (up0_tt == kLuaTUserdata)
+                                    ++fn_up0_ud;
+                            }
+
+                            const auto proto = *reinterpret_cast<const std::uintptr_t*>(
+                                block + offsets::luau_vm::closure_l_p
+                            );
+                            if (proto < 0x10000 || proto >= 0x7ff000000000ULL)
+                                continue;
+                            if (!probed_protos.insert(proto).second)
+                                continue;
+                            if (!is_getsprd_proto(proto))
+                                continue;
+
+                            ++fn_const_hit;
+                            std::cout << "[scan] getSPRD proto=0x" << std::hex << proto << std::dec
+                                      << " closure{isc=" << static_cast<int>(isc)
+                                      << " nups=" << static_cast<int>(nups)
+                                      << " up0_tt=" << up0_tt << "}\n";
+
+                            if (hooked_protos.contains(proto))
+                                continue;
+
+                            if (hook_proto(proto))
+                            {
+                                std::cout << "[+] successfully hooked proto=0x" << std::hex << proto << std::dec << '\n';
+                                hooked_protos.insert(proto);
+                                ++newly_hooked;
+                            }
                         }
                     }
+
+                    page = memory.read<std::uintptr_t>(page + link.first);
                 }
             }
-
-            page = next_page;
         }
     }
 
     std::cout << "[scan] finished: newly_hooked=" << newly_hooked
               << " pages_walked=" << pages_walked
               << " blocks_checked=" << blocks_checked << '\n';
+
+    std::cout << "[stats] functions=" << fn_blocks
+              << " isc0=" << fn_isc0
+              << " isc1=" << fn_isc1
+              << " nups13=" << fn_nups13
+              << " up0_tt8=" << fn_up0_ud
+              << " const_hit=" << fn_const_hit << '\n';
+
+    const auto top_counts = [](const std::map<int, std::size_t>& hist, std::size_t cap)
+    {
+        std::vector<std::pair<std::size_t, int>> ordered;
+        ordered.reserve(hist.size());
+        for (const auto& [key, count] : hist)
+            ordered.emplace_back(count, key);
+
+        std::sort(ordered.begin(), ordered.end(),
+                  [](const auto& a, const auto& b) { return a.first > b.first; });
+
+        if (ordered.size() > cap)
+            ordered.resize(cap);
+
+        return ordered;
+    };
+
+    std::cout << "[stats] nups histogram (isc=0):";
+    for (const auto& [count, nups] : top_counts(nups_hist, 12))
+        std::cout << ' ' << nups << ':' << count;
+    std::cout << '\n';
+
+    std::cout << "[stats] up0 tt histogram (isc=0, nups>0):";
+    for (const auto& [count, tt] : top_counts(up0_hist, 12))
+        std::cout << ' ' << tt << ':' << count;
+    std::cout << '\n';
 
     return newly_hooked;
 }
