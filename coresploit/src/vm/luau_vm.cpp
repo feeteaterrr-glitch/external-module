@@ -85,33 +85,52 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
         return false;
 
     auto& memory = attachment.memory();
-    if (memory.read<std::uint8_t>(lua_state + offsets::luau_vm::gc_tt) != kLuaTThread)
+    const auto tt = memory.read<std::uint8_t>(lua_state + offsets::luau_vm::gc_tt);
+    if (tt != kLuaTThread)
         return false;
 
-    const std::array<vm_layout_t, 6> candidates{{
+    const std::array<vm_layout_t, 2> candidates{{
         {offsets::luau_vm::lua_state_global, offsets::luau_vm::global_state_mainthread, true},
         {offsets::luau_vm::lua_state_global_alt, offsets::luau_vm::global_state_mainthread_alt, true},
-        {0x10, 0x98, true},
-        {0x20, 0xb8, true},
-        {0x18, 0x88, true},
-        {0x70, 0x400, true},
     }};
 
-    for (const auto& candidate : candidates)
+    for (std::size_t c_idx = 0; c_idx < candidates.size(); ++c_idx)
     {
+        const auto& candidate = candidates[c_idx];
         const auto global_state = memory.read<std::uintptr_t>(lua_state + candidate.lua_state_global);
         if (global_state < 0x10000)
+        {
+            std::cout << "[val] c" << c_idx << " fail: global_state=0x" << std::hex << global_state
+                      << " at lua_state=0x" << lua_state << std::dec << '\n';
             continue;
+        }
 
         const auto mainthread = memory.read<std::uintptr_t>(global_state + candidate.global_state_mainthread);
         if (mainthread < 0x10000)
+        {
+            std::cout << "[val] c" << c_idx << " fail: mainthread=0x" << std::hex << mainthread
+                      << " at global_state=0x" << global_state << std::dec << '\n';
             continue;
+        }
 
         if (memory.read<std::uint8_t>(mainthread + offsets::luau_vm::gc_tt) != kLuaTThread)
+        {
+            std::cout << "[val] c" << c_idx << " fail: mainthread gc_tt != kLuaTThread at mainthread=0x"
+                      << std::hex << mainthread << std::dec << '\n';
             continue;
+        }
 
         if (memory.read<std::uintptr_t>(mainthread + candidate.lua_state_global) != global_state)
+        {
+            std::cout << "[val] c" << c_idx << " fail: round-trip mismatch, mainthread=0x" << std::hex
+                      << mainthread << " expected=0x" << global_state
+                      << " got=0x" << memory.read<std::uintptr_t>(mainthread + candidate.lua_state_global)
+                      << std::dec << '\n';
             continue;
+        }
+
+        std::cout << "[+] validate_lua_state PASS (c" << c_idx << "): lua_state=0x" << std::hex << lua_state
+                  << " global=0x" << global_state << " mainthread=0x" << mainthread << std::dec << '\n';
 
         out_global_state = global_state;
         out_layout = candidate;
@@ -152,6 +171,8 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
         const auto job_name = memory.read_string(job + offsets::task_scheduler::job_name);
         if (job_name != "WaitingHybridScriptsJob")
             continue;
+
+        std::cout << "[diag] found WaitingHybridScriptsJob at index " << index << " (addr=0x" << std::hex << job << ")\n" << std::dec;
 
         // Scan job + ScriptContext pointers for valid lua_State -> global_State pairs
         for (std::uintptr_t off = 0x100; off <= 0x380; off += sizeof(std::uintptr_t))
