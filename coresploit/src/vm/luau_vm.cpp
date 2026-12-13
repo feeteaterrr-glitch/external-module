@@ -722,6 +722,99 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
     return threads;
 }
 
+void luau_vm_t::dump_proto_debugname(const char* tag, std::uintptr_t proto, std::uintptr_t global_state) const
+{
+    auto& memory = attachment.memory();
+
+    const auto is_heap = [](std::uintptr_t value)
+    {
+        return value >= 0x10000 && value < 0x7ff000000000ULL;
+    };
+
+    const auto printable = [](const std::uint8_t* data, std::size_t len)
+    {
+        std::string out;
+        out.reserve(len);
+        for (std::size_t i = 0; i < len; ++i)
+        {
+            const auto ch = static_cast<char>(data[i]);
+            out.push_back(ch >= 0x20 && ch < 0x7f ? ch : '.');
+        }
+        return out;
+    };
+
+    const auto hexbytes = [](const std::uint8_t* data, std::size_t len)
+    {
+        static const char digits[] = "0123456789abcdef";
+        std::string out;
+        out.reserve(len * 3);
+        for (std::size_t i = 0; i < len; ++i)
+        {
+            if (i)
+                out.push_back(' ');
+            out.push_back(digits[data[i] >> 4]);
+            out.push_back(digits[data[i] & 0xf]);
+        }
+        return out;
+    };
+
+    const auto debugname = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_debugname);
+
+    std::array<std::uint64_t, 4> key{};
+    for (std::size_t i = 0; i < key.size(); ++i)
+        key[i] = memory.read<std::uint64_t>(
+            global_state + offsets::luau_vm::global_state_ptrenckey + i * sizeof(std::uint64_t));
+
+    const auto active = memory.read<std::uint8_t>(global_state + offsets::luau_vm::global_state_ptrencactive);
+
+    std::cout << "[name] " << tag << " proto=0x" << std::hex << proto
+              << " debugname=0x" << debugname
+              << " ptrencactive=" << std::dec << static_cast<int>(active)
+              << " key=[";
+    for (std::size_t i = 0; i < key.size(); ++i)
+        std::cout << "0x" << std::hex << key[i] << (i + 1 < key.size() ? " " : "");
+    std::cout << std::dec << "]\n";
+
+    if (!is_heap(debugname))
+    {
+        std::cout << "[name]   debugname is not a heap pointer\n";
+        return;
+    }
+
+    const auto hash = memory.read<std::uint32_t>(debugname + 0x10);
+    const auto len = memory.read<std::uint32_t>(debugname + offsets::luau_vm::tstring_len);
+
+    std::cout << "[name]   tstring=0x" << std::hex << debugname
+              << " hash=0x" << hash << std::dec << " len=" << len << '\n';
+
+    if (len == 0 || len > 64)
+    {
+        std::cout << "[name]   len implausible for a debug name, bytes not read\n";
+        return;
+    }
+
+    std::array<std::uint8_t, 64> raw{};
+    if (!memory.read_bytes(debugname + offsets::luau_vm::tstring_data, raw.data(), len))
+    {
+        std::cout << "[name]   tstring data unreadable at +0x"
+                  << std::hex << offsets::luau_vm::tstring_data << std::dec << '\n';
+        return;
+    }
+
+    std::cout << "[name]   raw  \"" << printable(raw.data(), len) << "\" hex="
+              << hexbytes(raw.data(), len) << '\n';
+
+    std::array<std::uint8_t, 64> xored{};
+    for (std::size_t i = 0; i < len; ++i)
+    {
+        const auto byte = static_cast<std::uint8_t>((key[(i / 8) & 3] >> ((i & 7) * 8)) & 0xff);
+        xored[i] = static_cast<std::uint8_t>(raw[i] ^ byte);
+    }
+
+    std::cout << "[name]   xor32 \"" << printable(xored.data(), len) << "\" hex="
+              << hexbytes(xored.data(), len) << '\n';
+}
+
 std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t closure, std::uintptr_t proto) const
 {
     auto& memory = attachment.memory();
@@ -853,7 +946,10 @@ bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
     if (k_ptr < 0x10000 || code_ptr < 0x10000 || sizek <= 0 || sizek > 4096 || sizecode <= 0 || sizecode > 8192)
         return false;
 
-    // Verify constant pool contains gun-related string constants (e.g. "BulletSettings" or "Velocity")
+    // Identify by constant pool only: the original script does
+    // debug.getinfo(v).name == "getSPRD", and the body reads
+    // config.BulletSettings.Velocity, so both keys are string constants in k
+    // regardless of the closure's nups or upvalue types.
     std::vector<std::uint8_t> k_buf(static_cast<std::size_t>(sizek) * offsets::luau_vm::tvalue_size);
     if (!memory.read_bytes(k_ptr, k_buf.data(), k_buf.size()))
         return false;
@@ -870,15 +966,19 @@ bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
             continue;
 
         const auto len = memory.read<std::uint32_t>(tstr + offsets::luau_vm::tstring_len);
-        if (len == 0 || len > 128)
+        if (len != 14 && len != 8)
             continue;
 
         std::string str(len, '\0');
         if (!memory.read_bytes(tstr + offsets::luau_vm::tstring_data, str.data(), len))
             continue;
 
-        if (str == "BulletSettings" || str == "AssemblyLinearVelocity" || str == "Unit")
+        if (str == "BulletSettings" || str == "Velocity")
+        {
+            std::cout << "[filter] k[" << i << "]=\"" << str << "\" proto=0x"
+                      << std::hex << proto_addr << std::dec << '\n';
             return true;
+        }
     }
 
     return false;
@@ -999,6 +1099,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     std::size_t up0ud_dumps = 0;
     std::size_t dump_strings = 0;
     constexpr std::size_t proto_dump_cap = 20;
+    std::size_t debugname_dumps = 0;
     std::unordered_set<std::uintptr_t> dumped_protos;
     std::map<int, std::size_t> nups_hist;
     std::map<int, std::size_t> up0_hist;
@@ -1191,6 +1292,12 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                             const auto closure = page + static_cast<std::uintptr_t>(off);
                             const bool first_dump_of_proto = dumped_protos.insert(proto).second;
 
+                            if (first_dump_of_proto && debugname_dumps < proto_dump_cap)
+                            {
+                                ++debugname_dumps;
+                                dump_proto_debugname("isc0", proto, global_state);
+                            }
+
                             if (nups == kGetSprdNups)
                             {
                                 ++nups13_seen;
@@ -1221,6 +1328,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                                       << " closure{isc=" << static_cast<int>(isc)
                                       << " nups=" << static_cast<int>(nups)
                                       << " up0_tt=" << up0_tt << "}\n";
+                            dump_proto_debugname("hit", proto, global_state);
 
                             if (hooked_protos.contains(proto))
                                 continue;
@@ -1255,6 +1363,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
               << " dumps=" << nups13_dumps
               << " up0_ud_seen=" << up0ud_seen
               << " up0_ud_dumps=" << up0ud_dumps
+              << " debugname_dumps=" << debugname_dumps
               << " string_slots_in_dumps=" << dump_strings << '\n';
 
     const auto top_counts = [](const std::map<int, std::size_t>& hist, std::size_t cap)

@@ -72,6 +72,9 @@ namespace offsets
         inline constexpr std::uintptr_t global_state_sweepgcopage = 0x70;
         inline constexpr std::uintptr_t global_state_allpages = 0x78;
         inline constexpr std::uintptr_t global_state_allgcopages = 0x330;
+        // Pointer-encoding key used by PROTO_DEBUGNAME_ENC (Roblox fork).
+        inline constexpr std::uintptr_t global_state_ptrenckey = 0x6b8;
+        inline constexpr std::uintptr_t global_state_ptrencactive = 0x54c8;
 
         inline constexpr std::uintptr_t page_next = 0x18;
         inline constexpr std::uintptr_t page_size = 0x20;
