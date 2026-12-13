@@ -722,6 +722,116 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
     return threads;
 }
 
+std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t closure, std::uintptr_t proto) const
+{
+    auto& memory = attachment.memory();
+
+    const auto is_heap = [](std::uintptr_t value)
+    {
+        return value >= 0x10000 && value < 0x7ff000000000ULL;
+    };
+
+    const auto closure_isc = memory.read<std::uint8_t>(closure + offsets::luau_vm::closure_isc);
+    const auto closure_nups = memory.read<std::uint8_t>(closure + offsets::luau_vm::closure_nupvalues);
+
+    // Proto flags are dumped raw at 0x3..0x7: the field order in the shipped
+    // build is not the vendored one, and this print is what pins it.
+    const auto b3 = memory.read<std::uint8_t>(proto + 0x3);
+    const auto b4 = memory.read<std::uint8_t>(proto + 0x4);
+    const auto b5 = memory.read<std::uint8_t>(proto + 0x5);
+    const auto b6 = memory.read<std::uint8_t>(proto + 0x6);
+    const auto b7 = memory.read<std::uint8_t>(proto + 0x7);
+
+    const auto p_k = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_k);
+    const auto p_code = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_code);
+    const auto p_codeentry = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_codeentry);
+    const auto p_sizek = memory.read<std::int32_t>(proto + offsets::luau_vm::proto_sizek);
+    const auto p_sizecode = memory.read<std::int32_t>(proto + offsets::luau_vm::proto_sizecode);
+
+    std::cout << "[proto] " << tag
+              << " closure=0x" << std::hex << closure << std::dec
+              << " isc=" << static_cast<int>(closure_isc)
+              << " cnups=" << static_cast<int>(closure_nups)
+              << " proto=0x" << std::hex << proto << std::dec
+              << " bytes[3..7]=" << static_cast<int>(b3) << ',' << static_cast<int>(b4)
+              << ',' << static_cast<int>(b5) << ',' << static_cast<int>(b6)
+              << ',' << static_cast<int>(b7)
+              << " k=0x" << std::hex << p_k
+              << " code=0x" << p_code
+              << " codeentry=0x" << p_codeentry << std::dec
+              << " sizek=" << p_sizek
+              << " sizecode=" << p_sizecode << '\n';
+
+    std::cout << "[proto]   upvals:";
+    for (std::uintptr_t i = 0; i < 4 && i < closure_nups; ++i)
+    {
+        const auto slot = closure + offsets::luau_vm::closure_l_uprefs + i * offsets::luau_vm::tvalue_size;
+        const auto tag_val = memory.read<std::int32_t>(slot + offsets::luau_vm::tvalue_tag);
+        const auto raw = memory.read<std::uintptr_t>(slot);
+        std::cout << " [" << i << "] tag=" << tag_val << " raw=0x" << std::hex << raw << std::dec;
+    }
+    std::cout << '\n';
+
+    if (!is_heap(p_k) || p_sizek <= 0 || p_sizek > 4096)
+    {
+        std::cout << "[proto]   k pool unusable: k=" << (is_heap(p_k) ? "heap" : "not-heap")
+                  << " sizek=" << p_sizek << " (proto_k=+0x" << std::hex
+                  << offsets::luau_vm::proto_k << " proto_sizek=+0x"
+                  << offsets::luau_vm::proto_sizek << std::dec << ")\n";
+        return 0;
+    }
+
+    std::size_t strings_read = 0;
+    const auto slots = p_sizek < 8 ? p_sizek : 8;
+
+    for (std::int32_t i = 0; i < slots; ++i)
+    {
+        const auto slot = p_k + static_cast<std::uintptr_t>(i) * offsets::luau_vm::tvalue_size;
+        const auto tag_val = memory.read<std::int32_t>(slot + offsets::luau_vm::tvalue_tag);
+        const auto raw = memory.read<std::uintptr_t>(slot);
+
+        std::cout << "[proto]   k[" << i << "] tag=" << tag_val
+                  << " raw=0x" << std::hex << raw << std::dec;
+
+        if (tag_val != kLuaTString)
+        {
+            std::cout << '\n';
+            continue;
+        }
+
+        if (!is_heap(raw))
+        {
+            std::cout << " (string pointer not heap)\n";
+            continue;
+        }
+
+        const auto len = memory.read<std::uint32_t>(raw + offsets::luau_vm::tstring_len);
+        std::cout << " len=" << len;
+
+        if (len == 0 || len > 128)
+        {
+            std::cout << " (len implausible)\n";
+            continue;
+        }
+
+        std::string text(len, '\0');
+        if (!memory.read_bytes(raw + offsets::luau_vm::tstring_data, text.data(), len))
+        {
+            std::cout << " (unreadable)\n";
+            continue;
+        }
+
+        for (char& ch : text)
+            if (ch < 0x20 || ch > 0x7e)
+                ch = '.';
+
+        std::cout << " \"" << text << "\"\n";
+        ++strings_read;
+    }
+
+    return strings_read;
+}
+
 bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
 {
     if (proto_addr < 0x10000)
@@ -883,6 +993,13 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     std::size_t fn_nups13 = 0;
     std::size_t fn_up0_ud = 0;
     std::size_t fn_const_hit = 0;
+    std::size_t nups13_seen = 0;
+    std::size_t up0ud_seen = 0;
+    std::size_t nups13_dumps = 0;
+    std::size_t up0ud_dumps = 0;
+    std::size_t dump_strings = 0;
+    constexpr std::size_t proto_dump_cap = 20;
+    std::unordered_set<std::uintptr_t> dumped_protos;
     std::map<int, std::size_t> nups_hist;
     std::map<int, std::size_t> up0_hist;
     std::unordered_set<std::uintptr_t> probed_protos;
@@ -1070,6 +1187,30 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                             );
                             if (proto < 0x10000 || proto >= 0x7ff000000000ULL)
                                 continue;
+
+                            const auto closure = page + static_cast<std::uintptr_t>(off);
+                            const bool first_dump_of_proto = dumped_protos.insert(proto).second;
+
+                            if (nups == kGetSprdNups)
+                            {
+                                ++nups13_seen;
+                                if (first_dump_of_proto && nups13_dumps < proto_dump_cap)
+                                {
+                                    ++nups13_dumps;
+                                    dump_strings += dump_proto_constants("nups13", closure, proto);
+                                }
+                            }
+
+                            if (up0_tt == kLuaTUserdata)
+                            {
+                                ++up0ud_seen;
+                                if (first_dump_of_proto && up0ud_dumps < proto_dump_cap)
+                                {
+                                    ++up0ud_dumps;
+                                    dump_strings += dump_proto_constants("up0_ud", closure, proto);
+                                }
+                            }
+
                             if (!probed_protos.insert(proto).second)
                                 continue;
                             if (!is_getsprd_proto(proto))
@@ -1109,6 +1250,12 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
               << " nups13=" << fn_nups13
               << " up0_tt8=" << fn_up0_ud
               << " const_hit=" << fn_const_hit << '\n';
+
+    std::cout << "[proto] census nups13_seen=" << nups13_seen
+              << " dumps=" << nups13_dumps
+              << " up0_ud_seen=" << up0ud_seen
+              << " up0_ud_dumps=" << up0ud_dumps
+              << " string_slots_in_dumps=" << dump_strings << '\n';
 
     const auto top_counts = [](const std::map<int, std::size_t>& hist, std::size_t cap)
     {
