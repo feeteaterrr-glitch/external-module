@@ -99,36 +99,18 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
     {
         const auto& candidate = candidates[c_idx];
         const auto global_state = memory.read<std::uintptr_t>(lua_state + candidate.lua_state_global);
-        if (global_state < 0x10000)
-        {
-            std::cout << "[val] c" << c_idx << " fail: global_state=0x" << std::hex << global_state
-                      << " at lua_state=0x" << lua_state << std::dec << '\n';
+        if (global_state < 0x10000 || global_state >= 0x7ff000000000ULL)
             continue;
-        }
 
         const auto mainthread = memory.read<std::uintptr_t>(global_state + candidate.global_state_mainthread);
-        if (mainthread < 0x10000)
-        {
-            std::cout << "[val] c" << c_idx << " fail: mainthread=0x" << std::hex << mainthread
-                      << " at global_state=0x" << global_state << std::dec << '\n';
+        if (mainthread < 0x10000 || mainthread >= 0x7ff000000000ULL)
             continue;
-        }
 
         if (memory.read<std::uint8_t>(mainthread + offsets::luau_vm::gc_tt) != kLuaTThread)
-        {
-            std::cout << "[val] c" << c_idx << " fail: mainthread gc_tt != kLuaTThread at mainthread=0x"
-                      << std::hex << mainthread << std::dec << '\n';
             continue;
-        }
 
         if (memory.read<std::uintptr_t>(mainthread + candidate.lua_state_global) != global_state)
-        {
-            std::cout << "[val] c" << c_idx << " fail: round-trip mismatch, mainthread=0x" << std::hex
-                      << mainthread << " expected=0x" << global_state
-                      << " got=0x" << memory.read<std::uintptr_t>(mainthread + candidate.lua_state_global)
-                      << std::dec << '\n';
             continue;
-        }
 
         std::cout << "[+] validate_lua_state PASS (c" << c_idx << "): lua_state=0x" << std::hex << lua_state
                   << " global=0x" << global_state << " mainthread=0x" << mainthread << std::dec << '\n';
@@ -173,40 +155,53 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
         if (job_name != "WaitingHybridScriptsJob")
             continue;
 
-        std::cout << "[diag] found WaitingHybridScriptsJob at index " << index << " (addr=0x" << std::hex << job << ")\n" << std::dec;
+        // Confirmed direct path: job+0x18 -> ptr+0x20 -> +0x148
+        const auto p1 = memory.read<std::uintptr_t>(job + 0x18);
+        if (p1 >= 0x10000 && p1 < 0x7ff000000000ULL)
+        {
+            const auto p2 = memory.read<std::uintptr_t>(p1 + 0x20);
+            if (p2 >= 0x10000 && p2 < 0x7ff000000000ULL)
+            {
+                const auto candidate = memory.read<std::uintptr_t>(p2 + 0x148);
+                std::uintptr_t global_state = 0;
+                vm_layout_t layout{};
+                if (validate_lua_state(candidate, global_state, layout) && seen.insert(global_state).second)
+                {
+                    std::cout << "[+] found global_state via direct confirmed path job+0x18 -> +0x20 -> +0x148 = 0x" << std::hex << candidate << std::dec << '\n';
+                    cached_layout = layout;
+                    global_states.push_back(global_state);
+                    continue;
+                }
+            }
+        }
 
-        // Dump pointers across the job struct to find ScriptContext / lua_State
+        // Fallback wide scan if direct path didn't yield
         for (std::uintptr_t off = 0x0; off <= 0x400; off += sizeof(std::uintptr_t))
         {
             const auto ptr = memory.read<std::uintptr_t>(job + off);
-            if (ptr < 0x10000)
+            if (ptr < 0x10000 || ptr >= 0x7ff000000000ULL)
                 continue;
 
-            // Check if ptr itself is a lua_State
             std::uintptr_t global_state = 0;
             vm_layout_t layout{};
             if (validate_lua_state(ptr, global_state, layout) && seen.insert(global_state).second)
             {
-                std::cout << "[+] found global_state directly via job+0x" << std::hex << off << "=0x" << ptr << "\n" << std::dec;
                 cached_layout = layout;
                 global_states.push_back(global_state);
                 continue;
             }
 
-            // Check ScriptContext at ptr + 0x28 or similar offsets
             for (std::uintptr_t sc_off = 0x0; sc_off <= 0x100; sc_off += 0x8)
             {
                 const auto sc = memory.read<std::uintptr_t>(ptr + sc_off);
-                if (sc < 0x10000)
+                if (sc < 0x10000 || sc >= 0x7ff000000000ULL)
                     continue;
 
-                // Scan around sc for lua_State
                 for (std::uintptr_t l_off = 0x0; l_off <= 0x300; l_off += sizeof(std::uintptr_t))
                 {
                     const auto candidate = memory.read<std::uintptr_t>(sc + l_off);
                     if (validate_lua_state(candidate, global_state, layout) && seen.insert(global_state).second)
                     {
-                        std::cout << "[+] found global_state via job+0x" << std::hex << off << " -> ptr+0x" << sc_off << " -> +0x" << l_off << "=0x" << candidate << "\n" << std::dec;
                         cached_layout = layout;
                         global_states.push_back(global_state);
                     }
@@ -353,25 +348,56 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     std::size_t newly_hooked = 0;
     auto& memory = attachment.memory();
     const auto global_states = find_global_states();
+    std::cout << "[scan] entered, global_states=" << global_states.size()
+              << " cached_layout.valid=" << (cached_layout.valid ? "true" : "false")
+              << " global=0x" << std::hex << cached_layout.lua_state_global
+              << " mt=0x" << cached_layout.global_state_mainthread << std::dec << '\n';
+
     if (global_states.empty() || !cached_layout.valid)
         return 0;
 
     if (cached_layout.lua_state_global != offsets::luau_vm::lua_state_global)
+    {
+        std::cout << "[scan] bailing: cached_layout.lua_state_global mismatch\n";
         return 0;
+    }
 
     constexpr std::int32_t min_closure_up0_size = static_cast<std::int32_t>(
         offsets::luau_vm::closure_l_uprefs + offsets::luau_vm::tvalue_tag + sizeof(std::int32_t)
     );
 
+    std::size_t pages_walked = 0;
+    std::size_t blocks_checked = 0;
+
     for (const auto global_state : global_states)
     {
-        auto page = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_allgcopages);
+        const auto allgcopages_addr = global_state + offsets::luau_vm::global_state_allgcopages;
+        auto page = memory.read<std::uintptr_t>(allgcopages_addr);
+        std::cout << "[scan] global_state=0x" << std::hex << global_state
+                  << " allgcopages_addr=0x" << allgcopages_addr
+                  << " page=0x" << page << std::dec << '\n';
+
+        if (page < 0x10000)
+        {
+            std::cout << "[scan] allgcopages page is not a heap pointer, skipping global_state\n";
+            continue;
+        }
+
         for (std::size_t page_count = 0; page >= 0x10000 && page_count < 4096; ++page_count)
         {
+            ++pages_walked;
             const auto next_page = memory.read<std::uintptr_t>(page + offsets::luau_vm::page_next);
             const auto page_size = memory.read<std::int32_t>(page + offsets::luau_vm::page_size);
             const auto block_size = memory.read<std::int32_t>(page + offsets::luau_vm::page_block_size);
             const auto busy_blocks = memory.read<std::int32_t>(page + offsets::luau_vm::page_busy_blocks);
+
+            if (page_count < 20)
+            {
+                std::cout << "[scan] page[" << page_count << "] addr=0x" << std::hex << page
+                          << " next=0x" << next_page << std::dec
+                          << " size=" << page_size << " block_size=" << block_size
+                          << " busy=" << busy_blocks << '\n';
+            }
 
             if (busy_blocks > 0 && block_size >= min_closure_up0_size && block_size <= page_size && page_size <= 0x10000)
             {
@@ -382,12 +408,15 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                          off + block_size <= page_size;
                          off += block_size)
                     {
+                        ++blocks_checked;
                         const auto* block = page_buf.data() + off;
-                        if (block[offsets::luau_vm::gc_tt] != kLuaTFunction)
+                        const auto tt = block[offsets::luau_vm::gc_tt];
+                        if (tt != kLuaTFunction)
                             continue;
-                        if (block[offsets::luau_vm::closure_isc] != 0)
-                            continue;
-                        if (block[offsets::luau_vm::closure_nupvalues] != kGetSprdNups)
+
+                        const auto isc = block[offsets::luau_vm::closure_isc];
+                        const auto nups = block[offsets::luau_vm::closure_nupvalues];
+                        if (isc != 0 || nups != kGetSprdNups)
                             continue;
 
                         const auto up0_tt = *reinterpret_cast<const std::int32_t*>(
@@ -400,8 +429,14 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                         if (proto < 0x10000 || hooked_protos.contains(proto))
                             continue;
 
-                        if (is_getsprd_proto(proto) && hook_proto(proto))
+                        std::cout << "[scan] found target closure candidate proto=0x" << std::hex << proto << std::dec << '\n';
+
+                        const bool getsprd = is_getsprd_proto(proto);
+                        std::cout << "[scan] is_getsprd_proto(" << std::hex << proto << ") = " << (getsprd ? "true" : "false") << std::dec << '\n';
+
+                        if (getsprd && hook_proto(proto))
                         {
+                            std::cout << "[+] successfully hooked proto=0x" << std::hex << proto << std::dec << '\n';
                             hooked_protos.insert(proto);
                             ++newly_hooked;
                         }
@@ -412,6 +447,10 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
             page = next_page;
         }
     }
+
+    std::cout << "[scan] finished: newly_hooked=" << newly_hooked
+              << " pages_walked=" << pages_walked
+              << " blocks_checked=" << blocks_checked << '\n';
 
     return newly_hooked;
 }
