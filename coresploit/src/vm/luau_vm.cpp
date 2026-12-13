@@ -9,6 +9,7 @@
 #include <array>
 #include <cstring>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -156,6 +157,8 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
 
 std::vector<std::uintptr_t> luau_vm_t::find_global_states()
 {
+    rejected_fakes = 0;
+
     std::vector<std::uintptr_t> global_states;
     auto& memory = attachment.memory();
     const auto base = memory.get_module_address();
@@ -186,6 +189,97 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
         const auto job_name = memory.read_string(job + offsets::task_scheduler::job_name);
         if (job_name != "WaitingHybridScriptsJob")
             continue;
+
+        // --- job struct recon ---
+        const auto j18 = memory.read<std::uintptr_t>(job + 0x18);
+        const auto j20 = memory.read<std::uintptr_t>(job + 0x20);
+        const auto j148 = memory.read<std::uintptr_t>(job + 0x148);
+        std::cout << "[job] WaitingHybridScriptsJob=0x" << std::hex << job
+                  << " raw:+0x18=0x" << j18 << " +0x20=0x" << j20
+                  << " +0x148=0x" << j148 << std::dec << '\n';
+
+        const auto is_low = [](std::uintptr_t value) { return value < 0x1000000000ULL; };
+        if (j18 && is_low(j18))
+            std::cout << "[job] +0x18=0x" << std::hex << j18 << std::dec
+                      << " is tagged/low (< 0x1000000000), not a heap pointer: 74q4 hop cannot traverse it\n";
+        if (j20 && is_low(j20))
+            std::cout << "[job] +0x20=0x" << std::hex << j20 << std::dec
+                      << " is tagged/low (< 0x1000000000), not a heap pointer\n";
+
+        std::size_t heap_fields = 0;
+        const std::array<std::pair<const char*, std::uintptr_t>, 3> hops{{
+            {"+0x20", 0x20},
+            {"+0x148", 0x148},
+            {"+0x28", 0x28},
+        }};
+
+        for (std::uintptr_t off = 0x0; off <= 0x400; off += sizeof(std::uintptr_t))
+        {
+            const auto value = memory.read<std::uintptr_t>(job + off);
+            if (value < 0x10000 || value >= 0x7ff000000000ULL)
+                continue;
+
+            ++heap_fields;
+            const auto tt = memory.read<std::uint8_t>(value + offsets::luau_vm::gc_tt);
+            std::cout << "[job] +0x" << std::hex << off << "=0x" << value << std::dec
+                      << " tt=" << static_cast<int>(tt);
+            if (tt == kLuaTThread)
+                std::cout << " THREAD";
+            std::cout << '\n';
+
+            for (const auto& hop : hops)
+            {
+                const auto target = memory.read<std::uintptr_t>(value + hop.second);
+                if (target < 0x10000 || target >= 0x7ff000000000ULL)
+                    continue;
+                if (memory.read<std::uint8_t>(target + offsets::luau_vm::gc_tt) != kLuaTThread)
+                    continue;
+
+                std::cout << "[job] THREAD via +0x" << std::hex << off << "=0x" << value
+                          << " -> " << hop.first << " -> 0x" << target << std::dec << '\n';
+            }
+
+            // shared_ptr control block -> Shared -> ScriptContext -> lua_State
+            const auto sp_a = memory.read<std::uintptr_t>(value + 0x18);
+            const auto sp_b = memory.read<std::uintptr_t>(value + 0x20);
+            const bool pair_heap = sp_a >= 0x10000 && sp_a < 0x7ff000000000ULL &&
+                                   sp_b >= 0x10000 && sp_b < 0x7ff000000000ULL;
+            if (!pair_heap)
+                continue;
+
+            std::cout << "[shared] job+0x" << std::hex << off << "=0x" << value
+                      << " pair(0x" << sp_a << ",0x" << sp_b << ")" << std::dec << '\n';
+
+            const std::array<std::uintptr_t, 2> blocks{sp_a, sp_b};
+            for (const auto block : blocks)
+            {
+                const auto shared = memory.read<std::uintptr_t>(block + 0x10);
+                if (shared < 0x10000 || shared >= 0x7ff000000000ULL)
+                    continue;
+
+                const auto script_context = memory.read<std::uintptr_t>(shared + 0x28);
+                std::cout << "[shared] cb=0x" << std::hex << block
+                          << " -> shared=0x" << shared
+                          << " -> script_context=0x" << script_context << std::dec << '\n';
+
+                if (script_context < 0x10000 || script_context >= 0x7ff000000000ULL)
+                    continue;
+
+                for (std::uintptr_t so = 0x0; so <= 0x400; so += sizeof(std::uintptr_t))
+                {
+                    const auto cand = memory.read<std::uintptr_t>(script_context + so);
+                    if (cand < 0x10000 || cand >= 0x7ff000000000ULL)
+                        continue;
+                    if (memory.read<std::uint8_t>(cand + offsets::luau_vm::gc_tt) != kLuaTThread)
+                        continue;
+
+                    std::cout << "[shared] script_context+0x" << std::hex << so
+                              << " -> lua_State=0x" << cand << std::dec << " tt=9\n";
+                }
+            }
+        }
+
+        std::cout << "[job] heap fields in 0x0..0x400: " << std::dec << heap_fields << '\n';
 
         // Confirmed direct path: job+0x18 -> ptr+0x20 -> +0x148.
         // No longer terminal: the wide scan still runs so every validated
