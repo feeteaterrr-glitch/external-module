@@ -82,8 +82,21 @@ bool luau_vm_t::read_ipc_aim(const ipc_values_t& ipc, bool& out_active, float& o
 
 bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out_global_state, vm_layout_t& out_layout) const
 {
+    // 0x161 << 32 shaped values are region bases, not heap objects: a real
+    // lua_State never sits in the first 64 KB of a 4 GB region.
+    const auto is_fake_ptr = [](std::uintptr_t value)
+    {
+        return value != 0 && (value & 0xffffffffULL) < 0x10000;
+    };
+
     if (lua_state < 0x10000 || lua_state >= 0x7ff000000000ULL)
         return false;
+
+    if (is_fake_ptr(lua_state))
+    {
+        std::cout << "[val] reject: 4GB-aligned fake lua_state=0x" << std::hex << lua_state << std::dec << '\n';
+        return false;
+    }
 
     auto& memory = attachment.memory();
     const auto tt = memory.read<std::uint8_t>(lua_state + offsets::luau_vm::gc_tt);
@@ -101,6 +114,13 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
         const auto global_state = memory.read<std::uintptr_t>(lua_state + candidate.lua_state_global);
         if (global_state < 0x10000 || global_state >= 0x7ff000000000ULL)
             continue;
+
+        if (is_fake_ptr(global_state))
+        {
+            std::cout << "[val] reject: 4GB-aligned fake global_state=0x" << std::hex << global_state
+                      << " from lua_state=0x" << lua_state << std::dec << '\n';
+            continue;
+        }
 
         const auto mainthread = memory.read<std::uintptr_t>(global_state + candidate.global_state_mainthread);
         if (mainthread < 0x10000 || mainthread >= 0x7ff000000000ULL)
@@ -377,13 +397,28 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                   << " allgcopages_addr=0x" << allgcopages_addr
                   << " page=0x" << page << std::dec << '\n';
 
-        if (page < 0x10000)
+        const char* page_source = "allgcopages";
+
+        if (page < 0x10000 || page >= 0x7ff000000000ULL)
         {
-            std::cout << "[scan] allgcopages page is not a heap pointer, skipping global_state\n";
+            const auto allpages_addr = global_state + offsets::luau_vm::global_state_allpages;
+            const auto fallback = memory.read<std::uintptr_t>(allpages_addr);
+            std::cout << "[scan] falling back to allpages at 0x" << std::hex << allpages_addr
+                      << " page=0x" << fallback << std::dec << '\n';
+            page = fallback;
+            page_source = "allpages";
+        }
+
+        if (page < 0x10000 || page >= 0x7ff000000000ULL)
+        {
+            std::cout << "[scan] both allgcopages and allpages are empty for global_state=0x"
+                      << std::hex << global_state << std::dec << ", skipping\n";
             continue;
         }
 
-        for (std::size_t page_count = 0; page >= 0x10000 && page_count < 4096; ++page_count)
+        std::cout << "[scan] walking " << page_source << " head=0x" << std::hex << page << std::dec << '\n';
+
+        for (std::size_t page_count = 0; page >= 0x10000 && page < 0x7ff000000000ULL && page_count < 4096; ++page_count)
         {
             ++pages_walked;
             const auto next_page = memory.read<std::uintptr_t>(page + offsets::luau_vm::page_next);
