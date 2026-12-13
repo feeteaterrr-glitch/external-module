@@ -88,7 +88,12 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
     auto& memory = attachment.memory();
     const auto tt = memory.read<std::uint8_t>(lua_state + offsets::luau_vm::gc_tt);
     if (tt != kLuaTThread)
+    {
+        // Uncomment if too noisy, but requested to diagnose early rejections:
+        std::cout << "[val] fail: tt=" << static_cast<int>(tt) << " != kLuaTThread at lua_state=0x"
+                  << std::hex << lua_state << std::dec << '\n';
         return false;
+    }
 
     const std::array<vm_layout_t, 2> candidates{{
         {offsets::luau_vm::lua_state_global, offsets::luau_vm::global_state_mainthread, true},
@@ -175,30 +180,41 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
 
         std::cout << "[diag] found WaitingHybridScriptsJob at index " << index << " (addr=0x" << std::hex << job << ")\n" << std::dec;
 
-        // Scan job + ScriptContext pointers for valid lua_State -> global_State pairs
-        for (std::uintptr_t off = 0x100; off <= 0x380; off += sizeof(std::uintptr_t))
+        // Dump pointers across the job struct to find ScriptContext / lua_State
+        for (std::uintptr_t off = 0x0; off <= 0x400; off += sizeof(std::uintptr_t))
         {
             const auto ptr = memory.read<std::uintptr_t>(job + off);
             if (ptr < 0x10000)
                 continue;
 
+            // Check if ptr itself is a lua_State
             std::uintptr_t global_state = 0;
             vm_layout_t layout{};
             if (validate_lua_state(ptr, global_state, layout) && seen.insert(global_state).second)
             {
+                std::cout << "[+] found global_state directly via job+0x" << std::hex << off << "=0x" << ptr << "\n" << std::dec;
                 cached_layout = layout;
                 global_states.push_back(global_state);
                 continue;
             }
 
-            // Also check one indirection (e.g. ScriptContext -> lua_State)
-            for (std::uintptr_t sub = 0x100; sub <= 0x300; sub += sizeof(std::uintptr_t))
+            // Check ScriptContext at ptr + 0x28 or similar offsets
+            for (std::uintptr_t sc_off = 0x0; sc_off <= 0x100; sc_off += 0x8)
             {
-                const auto candidate = memory.read<std::uintptr_t>(ptr + sub);
-                if (validate_lua_state(candidate, global_state, layout) && seen.insert(global_state).second)
+                const auto sc = memory.read<std::uintptr_t>(ptr + sc_off);
+                if (sc < 0x10000)
+                    continue;
+
+                // Scan around sc for lua_State
+                for (std::uintptr_t l_off = 0x0; l_off <= 0x300; l_off += sizeof(std::uintptr_t))
                 {
-                    cached_layout = layout;
-                    global_states.push_back(global_state);
+                    const auto candidate = memory.read<std::uintptr_t>(sc + l_off);
+                    if (validate_lua_state(candidate, global_state, layout) && seen.insert(global_state).second)
+                    {
+                        std::cout << "[+] found global_state via job+0x" << std::hex << off << " -> ptr+0x" << sc_off << " -> +0x" << l_off << "=0x" << candidate << "\n" << std::dec;
+                        cached_layout = layout;
+                        global_states.push_back(global_state);
+                    }
                 }
             }
         }
