@@ -43,6 +43,7 @@ public:
     std::vector<std::uintptr_t> find_global_states();
     std::vector<std::pair<std::uintptr_t, std::uintptr_t>> scan_script_context(std::uintptr_t script_context) const;
     void set_reject_logging(bool enabled) { log_rejects = enabled; }
+    void set_job_route(bool enabled) { job_route_enabled = enabled; }
     std::uintptr_t detected_lua_state_global() const { return cached_layout.lua_state_global; }
     std::uintptr_t detected_global_state_mainthread() const { return cached_layout.global_state_mainthread; }
 
@@ -55,12 +56,14 @@ private:
     };
 
     bool validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out_global_state, vm_layout_t& out_layout) const;
+    std::size_t scan_heap_for_global_states(std::vector<std::uintptr_t>& out, std::unordered_set<std::uintptr_t>& seen);
     bool is_getsprd_proto(std::uintptr_t proto_addr) const;
     bool hook_proto(std::uintptr_t proto_addr);
 
     attachment_t& attachment;
     vm_layout_t cached_layout{};
     bool log_rejects = false;
+    bool job_route_enabled = false;
     mutable std::size_t rejected_fakes = 0;
     std::unordered_set<std::uintptr_t> hooked_protos;
     std::vector<hooked_proto_t> hooks;

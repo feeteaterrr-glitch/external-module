@@ -160,6 +160,21 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
     rejected_fakes = 0;
 
     std::vector<std::uintptr_t> global_states;
+    std::unordered_set<std::uintptr_t> heap_seen;
+
+    // Primary path: heap scan for a global_State that owns a live GC.
+    scan_heap_for_global_states(global_states, heap_seen);
+
+    if (!job_route_enabled || !global_states.empty())
+    {
+        std::cout << "[diag] find_global_states collected=" << std::dec << global_states.size()
+                  << " rejected_fakes=" << rejected_fakes
+                  << " job_route=" << (job_route_enabled ? "on" : "off") << '\n';
+        return global_states;
+    }
+
+    std::cout << "[diag] heap scan found nothing, job route enabled, falling back\n";
+
     auto& memory = attachment.memory();
     const auto base = memory.get_module_address();
     if (!base)
@@ -178,7 +193,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
     if (count > 256)
         return global_states;
 
-    std::unordered_set<std::uintptr_t> seen;
+    std::unordered_set<std::uintptr_t> seen = std::move(heap_seen);
     std::unordered_set<std::uintptr_t> tried;
     for (std::size_t index = 0; index < count; ++index)
     {
@@ -388,6 +403,186 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
               << " log_rejects=" << (log_rejects ? "on" : "off") << '\n';
 
     return global_states;
+}
+
+std::size_t luau_vm_t::scan_heap_for_global_states(std::vector<std::uintptr_t>& out,
+                                                   std::unordered_set<std::uintptr_t>& seen)
+{
+    auto& memory = attachment.memory();
+    const auto process = memory.get_process_handle();
+    if (!process)
+    {
+        std::cout << "[scan] no process handle, heap scan skipped\n";
+        return 0;
+    }
+
+    constexpr std::size_t chunk_size = 1u << 20;
+    constexpr std::uintptr_t address_floor = 0x10000;
+    constexpr std::uintptr_t address_ceiling = 0x7ff000000000ULL;
+    constexpr std::uintptr_t byte_budget = 8ull * 1024 * 1024 * 1024;
+    constexpr std::size_t region_floor = 0x10000;
+    constexpr std::size_t region_log_cap = 50;
+    constexpr std::size_t candidate_log_cap = 50;
+
+    const auto is_heap = [](std::uintptr_t value)
+    {
+        return value >= 0x10000 && value < 0x7ff000000000ULL;
+    };
+
+    const auto is_fake = [](std::uintptr_t value)
+    {
+        return value != 0 && (value & 0xffffffffULL) < 0x10000;
+    };
+
+    std::vector<std::uint8_t> buffer(chunk_size);
+
+    std::size_t regions = 0;
+    std::size_t regions_logged = 0;
+    std::size_t bytes_scanned = 0;
+    std::size_t candidates = 0;
+    std::size_t validated = 0;
+    std::size_t candidate_logs = 0;
+
+    MEMORY_BASIC_INFORMATION mbi{};
+    std::uintptr_t address = address_floor;
+
+    while (address < address_ceiling &&
+           VirtualQueryEx(process, reinterpret_cast<LPCVOID>(address), &mbi, sizeof(mbi)) == sizeof(mbi))
+    {
+        const auto base = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress);
+        const auto region_size = static_cast<std::uintptr_t>(mbi.RegionSize);
+        if (!region_size)
+            break;
+
+        const auto next = base + region_size;
+
+        constexpr DWORD writable =
+            PAGE_READWRITE | PAGE_EXECUTE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY;
+
+        const bool wanted = mbi.State == MEM_COMMIT &&
+                            mbi.Type == MEM_PRIVATE &&
+                            (mbi.Protect & writable) != 0 &&
+                            !(mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) &&
+                            region_size >= region_floor &&
+                            bytes_scanned < byte_budget;
+
+        if (wanted)
+        {
+            ++regions;
+            if (regions_logged < region_log_cap)
+            {
+                std::cout << "[heap] region base=0x" << std::hex << base
+                          << " size=0x" << region_size << std::dec << '\n';
+                ++regions_logged;
+            }
+
+            for (std::uintptr_t cursor = base; cursor < next && bytes_scanned < byte_budget; cursor += chunk_size)
+            {
+                const auto remaining = next - cursor;
+                const auto want = static_cast<std::size_t>(remaining < chunk_size ? remaining : chunk_size);
+
+                if (!memory.read_bytes(cursor, buffer.data(), want))
+                    break;
+
+                bytes_scanned += want;
+
+                const auto qword = [&](std::size_t off, std::uintptr_t absolute) -> std::uintptr_t
+                {
+                    if (off + sizeof(std::uintptr_t) <= want)
+                        return *reinterpret_cast<const std::uintptr_t*>(buffer.data() + off);
+                    return memory.read<std::uintptr_t>(absolute);
+                };
+
+                for (std::size_t off = 0; off + sizeof(std::uintptr_t) <= want; off += sizeof(std::uintptr_t))
+                {
+                    const auto gs = cursor + off;
+
+                    const auto mainthread = qword(
+                        off + offsets::luau_vm::global_state_mainthread,
+                        gs + offsets::luau_vm::global_state_mainthread);
+                    if (!is_heap(mainthread) || is_fake(mainthread))
+                        continue;
+
+                    const auto strt_hash = qword(off + 0x50, gs + 0x50);
+                    if (!is_heap(strt_hash) || is_fake(strt_hash))
+                        continue;
+
+                    const auto strt_nuse = qword(off + 0x68, gs + 0x68) & 0xffffffffULL;
+                    if (strt_nuse == 0 || strt_nuse >= 0x100000)
+                        continue;
+
+                    if (memory.read<std::uint8_t>(mainthread + offsets::luau_vm::gc_tt) != kLuaTThread)
+                        continue;
+
+                    if (memory.read<std::uintptr_t>(mainthread + offsets::luau_vm::lua_state_global) != gs)
+                        continue;
+
+                    ++candidates;
+
+                    const auto allgcopages = qword(
+                        off + offsets::luau_vm::global_state_allgcopages,
+                        gs + offsets::luau_vm::global_state_allgcopages);
+                    const auto allpages = qword(
+                        off + offsets::luau_vm::global_state_allpages,
+                        gs + offsets::luau_vm::global_state_allpages);
+                    const auto cb_userdata = qword(off + 0x640, gs + 0x640);
+
+                    if (candidate_logs < candidate_log_cap)
+                    {
+                        std::cout << "[heap] candidate global=0x" << std::hex << gs
+                                  << " mainthread=0x" << mainthread
+                                  << " strt.hash=0x" << strt_hash
+                                  << " allgcopages=0x" << allgcopages
+                                  << " allpages=0x" << allpages << std::dec
+                                  << " strt.nuse=" << strt_nuse << '\n';
+                        ++candidate_logs;
+                    }
+
+                    std::uintptr_t global_state = 0;
+                    vm_layout_t layout{};
+                    if (!validate_lua_state(mainthread, global_state, layout))
+                        continue;
+
+                    ++validated;
+
+                    if (global_state != gs || !seen.insert(global_state).second)
+                        continue;
+
+                    if (!is_heap(allgcopages) && !is_heap(allpages))
+                    {
+                        std::cout << "[heap] rejected 0x" << std::hex << gs << std::dec
+                                  << ": both page lists are empty, not the GC-owning state\n";
+                        continue;
+                    }
+
+                    std::cout << "[+] gs[" << out.size() << "] global=0x" << std::hex << gs
+                              << " mainthread=0x" << mainthread
+                              << " strt.hash=0x" << strt_hash
+                              << " allgcopages(0x" << offsets::luau_vm::global_state_allgcopages << ")=0x" << allgcopages
+                              << " allpages(0x" << offsets::luau_vm::global_state_allpages << ")=0x" << allpages
+                              << " cb.userdata=0x" << cb_userdata << std::dec
+                              << " strt.nuse=" << strt_nuse << '\n';
+
+                    cached_layout = layout;
+                    out.push_back(global_state);
+                }
+            }
+        }
+
+        if (next <= address)
+            break;
+        address = next;
+    }
+
+    std::cout << "[scan] regions=" << std::dec << regions
+              << " bytes_scanned=" << bytes_scanned
+              << " candidates=" << candidates
+              << " validated=" << validated << '\n';
+    if (regions > regions_logged)
+        std::cout << "[scan] region log capped at " << regions_logged
+                  << " of " << regions << '\n';
+
+    return validated;
 }
 
 std::vector<std::pair<std::uintptr_t, std::uintptr_t>>
