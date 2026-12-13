@@ -24,7 +24,7 @@ namespace
         return 1;
     }
 
-    void dump_module_diagnostics(attachment_t& attachment)
+    void dump_module_diagnostics(attachment_t& attachment, luau_vm_t& vm)
     {
         if (!attachment.refresh())
         {
@@ -94,7 +94,6 @@ namespace
         check_bc18("Jest", jest.address());
         check_bc18("PlayerListManager", player_list.address());
 
-        luau_vm_t vm(attachment);
         const auto gs = vm.find_global_states();
         std::cout << "[diag] find_global_states count=" << std::dec << gs.size()
                   << std::hex
@@ -123,14 +122,21 @@ int main()
 
     const std::string source{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
 
-    dump_module_diagnostics(attachment);
+    luau_vm_t vm(attachment);
+
+    dump_module_diagnostics(attachment, vm);
 
     executor_t executor(attachment);
     std::string error;
     if (!executor.execute(source, error))
         return fail("failed to execute script: " + error);
 
-    std::cout << "[+] script executed successfully\n";
+    std::cout << "[+] script executed successfully\n" << std::flush;
+
+    const auto newly_hooked = vm.scan_and_hook_getsprd();
+    std::cout << "[+] scan_and_hook_getsprd newly_hooked=" << std::dec << newly_hooked
+              << " total_hooks=" << vm.hooked_count() << '\n' << std::flush;
+
     std::cin.get();
     return 0;
 }
