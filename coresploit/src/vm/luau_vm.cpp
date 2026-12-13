@@ -316,6 +316,15 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     std::size_t newly_hooked = 0;
     auto& memory = attachment.memory();
     const auto global_states = find_global_states();
+    if (global_states.empty() || !cached_layout.valid)
+        return 0;
+
+    if (cached_layout.lua_state_global != offsets::luau_vm::lua_state_global)
+        return 0;
+
+    constexpr std::int32_t min_closure_up0_size = static_cast<std::int32_t>(
+        offsets::luau_vm::closure_l_uprefs + offsets::luau_vm::tvalue_tag + sizeof(std::int32_t)
+    );
 
     for (const auto global_state : global_states)
     {
@@ -327,7 +336,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
             const auto block_size = memory.read<std::int32_t>(page + offsets::luau_vm::page_block_size);
             const auto busy_blocks = memory.read<std::int32_t>(page + offsets::luau_vm::page_busy_blocks);
 
-            if (busy_blocks > 0 && block_size >= 40 && block_size <= page_size && page_size <= 0x10000)
+            if (busy_blocks > 0 && block_size >= min_closure_up0_size && block_size <= page_size && page_size <= 0x10000)
             {
                 std::vector<std::uint8_t> page_buf(static_cast<std::size_t>(page_size));
                 if (memory.read_bytes(page, page_buf.data(), page_buf.size()))
