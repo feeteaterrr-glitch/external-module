@@ -47,19 +47,27 @@ namespace
 
         auto check_bc = [&](const char* label, std::uintptr_t mod_addr)
         {
-            std::cout << "[diag] bytecode candidates for " << label << ":\n";
-            for (std::uintptr_t off = 0x80; off <= 0x1c0; off += 0x8)
+            std::cout << "[diag] bytecode candidates for " << label << " (+0x80..+0x300):\n";
+            for (std::uintptr_t off = 0x80; off <= 0x300; off += 0x8)
             {
                 const auto ptr = memory.read<std::uintptr_t>(mod_addr + off);
-                if (ptr < 0x10000)
+                if (ptr < 0x10000 || ptr > 0x7FFFFFFFFFFFULL)
                     continue;
                 const auto bc_ptr = memory.read<std::uintptr_t>(ptr + offsets::bytecode::pointer);
                 const auto bc_size = memory.read<std::size_t>(ptr + offsets::bytecode::size);
-                if (bc_ptr > 0x10000 && bc_size >= 16 && bc_size <= (16 * 1024 * 1024))
+                if (bc_ptr >= 0x10000 && bc_ptr <= 0x7FFFFFFFFFFFULL && bc_size >= 16 && bc_size <= (16 * 1024 * 1024))
                 {
-                    std::cout << "  +0x" << off << " -> container=0x" << ptr
-                              << " bc_ptr=0x" << bc_ptr
-                              << " bc_size=0x" << bc_size << '\n';
+                    std::uint8_t head[8]{};
+                    if (memory.read_bytes(bc_ptr, head, sizeof(head)))
+                    {
+                        std::cout << "  +0x" << off << " -> container=0x" << ptr
+                                  << " bc_ptr=0x" << bc_ptr
+                                  << " bc_size=0x" << bc_size
+                                  << " head=";
+                        for (auto b : head)
+                            std::cout << std::setw(2) << std::setfill('0') << static_cast<unsigned>(b);
+                        std::cout << std::setfill(' ') << '\n';
+                    }
                 }
             }
         };
@@ -67,16 +75,17 @@ namespace
         check_bc("Jest", jest.address());
         check_bc("PlayerListManager", player_list.address());
 
-        std::cout << "[diag] current offsets (Jest vs PlayerListManager):\n"
-                  << "  self(+0x8): Jest=0x" << memory.read<std::uintptr_t>(jest.address() + offsets::module_script::self)
-                  << " PL=0x" << memory.read<std::uintptr_t>(player_list.address() + offsets::module_script::self) << '\n'
-                  << "  ptr(+0x120): Jest=0x" << memory.read<std::uintptr_t>(jest.address() + offsets::module_script::pointer)
-                  << " PL=0x" << memory.read<std::uintptr_t>(player_list.address() + offsets::module_script::pointer) << '\n'
-                  << "  is_core(+0x130): Jest=0x" << static_cast<unsigned>(memory.read<std::uint8_t>(jest.address() + offsets::module_script::is_core_script))
-                  << " PL=0x" << static_cast<unsigned>(memory.read<std::uint8_t>(player_list.address() + offsets::module_script::is_core_script)) << '\n'
-                  << "  state(+0x138): Jest=0x" << memory.read<std::uintptr_t>(jest.address() + offsets::module_script::state)
-                  << " PL=0x" << memory.read<std::uintptr_t>(player_list.address() + offsets::module_script::state) << '\n'
-                  << std::dec << std::flush;
+        std::cout << "[diag] Jest vs PlayerListManager diffs (+0x100..+0x240):\n";
+        for (std::uintptr_t off = 0x100; off <= 0x240; off += 0x8)
+        {
+            const auto jv = memory.read<std::uintptr_t>(jest.address() + off);
+            const auto pv = memory.read<std::uintptr_t>(player_list.address() + off);
+            if (jv != pv)
+            {
+                std::cout << "  +0x" << off << ": Jest=0x" << jv << " PL=0x" << pv << '\n';
+            }
+        }
+        std::cout << std::dec << std::flush;
     }
 }
 
@@ -99,40 +108,9 @@ int main()
 
     dump_module_diagnostics(attachment);
 
-    executor_t executor(attachment);
-    std::string error;
-    if (!executor.execute(source, error))
-        return fail(error);
-
-    std::cout << "initialized\n" << std::flush;
-    std::cout << "[diag] luau_vm hooking disabled for isolation\n" << std::flush;
-
-    luau_vm_t vm(attachment);
-    ipc_values_t ipc{};
-    for (int attempt = 0; attempt < 40 && !vm.resolve_ipc(ipc); ++attempt)
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-
-    if (!ipc.valid())
-        std::cout << "warning: __coresploit_ipc not found yet; retrying in loop\n" << std::flush;
-    else
-        std::cout << "[diag] __coresploit_ipc resolved!\n" << std::flush;
-
-    auto last_scan = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-    while (true)
-    {
-        if (GetAsyncKeyState(VK_END) & 1)
-            break;
-
-        const auto now = std::chrono::steady_clock::now();
-        if (now - last_scan >= std::chrono::milliseconds(500))
-        {
-            last_scan = now;
-            if (!ipc.valid() && vm.resolve_ipc(ipc))
-                std::cout << "[diag] __coresploit_ipc resolved!\n" << std::flush;
-        }
-
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
+    std::cout << "[diag] skipping executor.execute() so Roblox stays alive (press Enter to exit)\n" << std::flush;
+    std::cin.get();
+    return 0;
 
     return 0;
 }
