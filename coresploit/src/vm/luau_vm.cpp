@@ -82,18 +82,13 @@ bool luau_vm_t::read_ipc_aim(const ipc_values_t& ipc, bool& out_active, float& o
 
 bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out_global_state, vm_layout_t& out_layout) const
 {
-    if (lua_state < 0x10000)
+    if (lua_state < 0x10000 || lua_state >= 0x7ff000000000ULL)
         return false;
 
     auto& memory = attachment.memory();
     const auto tt = memory.read<std::uint8_t>(lua_state + offsets::luau_vm::gc_tt);
     if (tt != kLuaTThread)
-    {
-        // Uncomment if too noisy, but requested to diagnose early rejections:
-        std::cout << "[val] fail: tt=" << static_cast<int>(tt) << " != kLuaTThread at lua_state=0x"
-                  << std::hex << lua_state << std::dec << '\n';
         return false;
-    }
 
     const std::array<vm_layout_t, 2> candidates{{
         {offsets::luau_vm::lua_state_global, offsets::luau_vm::global_state_mainthread, true},
