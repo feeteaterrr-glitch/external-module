@@ -1,14 +1,24 @@
-okay, it STILL crashed but here's the console:
+NOW it did not crash at all, and here's console output:
 
-[diag] DataModel=0x1efbc631ac0 PlayerListManager=0x1eff6d468a0 Jest=0x1eff6da0420
-[diag] bytecode candidates for Jest:
-  +0x120 -> container=0x1efbac65120 bc_ptr=0x32003300000000 bc_size=0x5cf
-[diag] bytecode candidates for PlayerListManager:
-[diag] current offsets (Jest vs PlayerListManager):
-  self(+0x8): Jest=0x1eff6da0420 PL=0x1eff6d468a0
-  ptr(+0x120): Jest=0x1efbac65120 PL=0x1efde014090
-  is_core(+0x130): Jest=0xd1 PL=0xd1
-  state(+0x138): Jest=0xffffffff00000003 PL=0xffffffff00000003
-initialized
-[diag] luau_vm hooking disabled for isolation
-warning: __coresploit_ipc not found yet; retrying in loop
+[diag] DataModel=0x1e7c4b50ec0 PlayerListManager=0x1e7c5334c20 Jest=0x1e7c602e520
+[diag] bytecode candidates for Jest (+0x80..+0x300):
+[diag] bytecode candidates for PlayerListManager (+0x80..+0x300):
+[diag] Jest vs PlayerListManager diffs (+0x100..+0x240):
+  +0x100: Jest=0xc609d370fdd4e198 PL=0x0
+  +0x120: Jest=0x1e78c81c740 PL=0x1e7bd510df0
+  +0x128: Jest=0xe80720072386f901 PL=0x1
+  +0x140: Jest=0x1e7c539c7c0 PL=0x1e7b01c4960
+  +0x150: Jest=0xffffffff00000b00 PL=0xffffffff00005dd5
+  +0x168: Jest=0xe9b85cba0031409a PL=0x0
+  +0x170: Jest=0xf72189ffa76f5c40 PL=0x0
+  +0x178: Jest=0xb5f47719df6cd62b PL=0x0
+  +0x188: Jest=0x1e7c602e6a0 PL=0x1e7c5334da0
+  +0x190: Jest=0x1e7bc589c40 PL=0x1e7c50bc880
+  +0x1b0: Jest=0x118ed00000000 PL=0x1153a00000000
+  +0x1e0: Jest=0x1e7c602d4a0 PL=0x1e7b4f87130
+  +0x1e8: Jest=0x1e78cc69be0 PL=0x1e7a9431150
+  +0x210: Jest=0xec00080801000000 PL=0x10801000000
+  +0x230: Jest=0xbf0c8d69ddb26e00 PL=0x0
+  +0x238: Jest=0x1e7b88e0df0 PL=0x1e7b62432e0
+  +0x240: Jest=0xa73957cf270a0467 PL=0x0
+[diag] skipping executor.execute() so Roblox stays alive (press Enter to exit)

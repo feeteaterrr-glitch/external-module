@@ -45,46 +45,59 @@ namespace
         if (!player_list || !jest)
             return;
 
+        auto dump_ptr_fields = [&](const char* label, std::uintptr_t mod_addr)
+        {
+            std::cout << "[diag] pointer targets for " << label << ":\n";
+            const std::uintptr_t offs[] = {0x120, 0x140, 0x190, 0x1e0, 0x1e8, 0x238};
+            for (const auto off : offs)
+            {
+                const auto ptr = memory.read<std::uintptr_t>(mod_addr + off);
+                std::cout << "  +0x" << off << " -> 0x" << ptr << ":";
+                if (ptr >= 0x10000 && ptr <= 0x7FFFFFFFFFFFULL)
+                {
+                    for (std::uintptr_t sub = 0; sub < 0x40; sub += 0x8)
+                    {
+                        const auto val = memory.read<std::uintptr_t>(ptr + sub);
+                        std::cout << " [+" << sub << "]=0x" << val;
+                    }
+                }
+                std::cout << '\n';
+            }
+        };
+
+        dump_ptr_fields("Jest", jest.address());
+        dump_ptr_fields("PlayerListManager", player_list.address());
+
         auto check_bc = [&](const char* label, std::uintptr_t mod_addr)
         {
-            std::cout << "[diag] bytecode candidates for " << label << " (+0x80..+0x300):\n";
-            for (std::uintptr_t off = 0x80; off <= 0x300; off += 0x8)
+            std::cout << "[diag] bytecode candidates (u32 size at +0x20/+0x28) for " << label << ":\n";
+            for (std::uintptr_t off = 0x80; off <= 0x380; off += 0x8)
             {
                 const auto ptr = memory.read<std::uintptr_t>(mod_addr + off);
                 if (ptr < 0x10000 || ptr > 0x7FFFFFFFFFFFULL)
                     continue;
                 const auto bc_ptr = memory.read<std::uintptr_t>(ptr + offsets::bytecode::pointer);
-                const auto bc_size = memory.read<std::size_t>(ptr + offsets::bytecode::size);
-                if (bc_ptr >= 0x10000 && bc_ptr <= 0x7FFFFFFFFFFFULL && bc_size >= 16 && bc_size <= (16 * 1024 * 1024))
+                if (bc_ptr < 0x10000 || bc_ptr > 0x7FFFFFFFFFFFULL)
+                    continue;
+                const auto sz20 = memory.read<std::uint32_t>(ptr + 0x20);
+                const auto sz28 = memory.read<std::uint32_t>(ptr + 0x28);
+                std::uint8_t head[8]{};
+                if (memory.read_bytes(bc_ptr, head, sizeof(head)))
                 {
-                    std::uint8_t head[8]{};
-                    if (memory.read_bytes(bc_ptr, head, sizeof(head)))
-                    {
-                        std::cout << "  +0x" << off << " -> container=0x" << ptr
-                                  << " bc_ptr=0x" << bc_ptr
-                                  << " bc_size=0x" << bc_size
-                                  << " head=";
-                        for (auto b : head)
-                            std::cout << std::setw(2) << std::setfill('0') << static_cast<unsigned>(b);
-                        std::cout << std::setfill(' ') << '\n';
-                    }
+                    std::cout << "  +0x" << off << " -> container=0x" << ptr
+                              << " bc_ptr=0x" << bc_ptr
+                              << " sz20=0x" << sz20
+                              << " sz28=0x" << sz28
+                              << " head=";
+                    for (auto b : head)
+                        std::cout << std::setw(2) << std::setfill('0') << static_cast<unsigned>(b);
+                    std::cout << std::setfill(' ') << '\n';
                 }
             }
         };
 
         check_bc("Jest", jest.address());
         check_bc("PlayerListManager", player_list.address());
-
-        std::cout << "[diag] Jest vs PlayerListManager diffs (+0x100..+0x240):\n";
-        for (std::uintptr_t off = 0x100; off <= 0x240; off += 0x8)
-        {
-            const auto jv = memory.read<std::uintptr_t>(jest.address() + off);
-            const auto pv = memory.read<std::uintptr_t>(player_list.address() + off);
-            if (jv != pv)
-            {
-                std::cout << "  +0x" << off << ": Jest=0x" << jv << " PL=0x" << pv << '\n';
-            }
-        }
         std::cout << std::dec << std::flush;
     }
 }
