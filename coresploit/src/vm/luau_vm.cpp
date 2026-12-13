@@ -89,12 +89,24 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
         return value != 0 && (value & 0xffffffffULL) < 0x10000;
     };
 
+    const auto report_fake = [this](const char* what, std::uintptr_t value, std::uintptr_t origin)
+    {
+        ++rejected_fakes;
+        if (!log_rejects)
+            return;
+
+        std::cout << "[val] reject: 4GB-aligned fake " << what << "=0x" << std::hex << value;
+        if (origin)
+            std::cout << " from lua_state=0x" << origin;
+        std::cout << std::dec << '\n';
+    };
+
     if (lua_state < 0x10000 || lua_state >= 0x7ff000000000ULL)
         return false;
 
     if (is_fake_ptr(lua_state))
     {
-        std::cout << "[val] reject: 4GB-aligned fake lua_state=0x" << std::hex << lua_state << std::dec << '\n';
+        report_fake("lua_state", lua_state, 0);
         return false;
     }
 
@@ -117,8 +129,7 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
 
         if (is_fake_ptr(global_state))
         {
-            std::cout << "[val] reject: 4GB-aligned fake global_state=0x" << std::hex << global_state
-                      << " from lua_state=0x" << lua_state << std::dec << '\n';
+            report_fake("global_state", global_state, lua_state);
             continue;
         }
 
@@ -165,6 +176,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
         return global_states;
 
     std::unordered_set<std::uintptr_t> seen;
+    std::unordered_set<std::uintptr_t> tried;
     for (std::size_t index = 0; index < count; ++index)
     {
         const auto job = memory.read<std::uintptr_t>(job_start + index * offsets::instance::children_stride);
@@ -175,7 +187,9 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
         if (job_name != "WaitingHybridScriptsJob")
             continue;
 
-        // Confirmed direct path: job+0x18 -> ptr+0x20 -> +0x148
+        // Confirmed direct path: job+0x18 -> ptr+0x20 -> +0x148.
+        // No longer terminal: the wide scan still runs so every validated
+        // lua_State reachable from the job is collected, not just the first.
         const auto p1 = memory.read<std::uintptr_t>(job + 0x18);
         if (p1 >= 0x10000 && p1 < 0x7ff000000000ULL)
         {
@@ -185,27 +199,44 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
                 const auto candidate = memory.read<std::uintptr_t>(p2 + 0x148);
                 std::uintptr_t global_state = 0;
                 vm_layout_t layout{};
+                tried.insert(candidate);
                 if (validate_lua_state(candidate, global_state, layout) && seen.insert(global_state).second)
                 {
-                    std::cout << "[+] found global_state via direct confirmed path job+0x18 -> +0x20 -> +0x148 = 0x" << std::hex << candidate << std::dec << '\n';
+                    std::cout << "[+] gs[" << global_states.size() << "] direct job+0x18 -> +0x20 -> +0x148"
+                              << " lua_state=0x" << std::hex << candidate
+                              << " global=0x" << global_state
+                              << " layout={+0x" << layout.lua_state_global << ",+0x" << layout.global_state_mainthread << "}"
+                              << std::dec << '\n';
                     cached_layout = layout;
                     global_states.push_back(global_state);
-                    continue;
+                }
+                else
+                {
+                    std::cout << "[diag] direct candidate 0x" << std::hex << candidate
+                              << " did not validate (or was a duplicate)" << std::dec << '\n';
                 }
             }
         }
 
-        // Fallback wide scan if direct path didn't yield
+        // Fallback wide scan, always run now.
         for (std::uintptr_t off = 0x0; off <= 0x400; off += sizeof(std::uintptr_t))
         {
             const auto ptr = memory.read<std::uintptr_t>(job + off);
             if (ptr < 0x10000 || ptr >= 0x7ff000000000ULL)
                 continue;
 
+            if (!tried.insert(ptr).second)
+                continue;
+
             std::uintptr_t global_state = 0;
             vm_layout_t layout{};
             if (validate_lua_state(ptr, global_state, layout) && seen.insert(global_state).second)
             {
+                std::cout << "[+] gs[" << global_states.size() << "] job+0x" << std::hex << off
+                          << " direct lua_state=0x" << ptr
+                          << " global=0x" << global_state
+                          << " layout={+0x" << layout.lua_state_global << ",+0x" << layout.global_state_mainthread << "}"
+                          << std::dec << '\n';
                 cached_layout = layout;
                 global_states.push_back(global_state);
                 continue;
@@ -220,8 +251,20 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
                 for (std::uintptr_t l_off = 0x0; l_off <= 0x300; l_off += sizeof(std::uintptr_t))
                 {
                     const auto candidate = memory.read<std::uintptr_t>(sc + l_off);
+                    if (candidate < 0x10000 || candidate >= 0x7ff000000000ULL)
+                        continue;
+
+                    if (!tried.insert(candidate).second)
+                        continue;
+
                     if (validate_lua_state(candidate, global_state, layout) && seen.insert(global_state).second)
                     {
+                        std::cout << "[+] gs[" << global_states.size() << "] job+0x" << std::hex << off
+                                  << " -> +0x" << sc_off << " -> +0x" << l_off
+                                  << " lua_state=0x" << candidate
+                                  << " global=0x" << global_state
+                                  << " layout={+0x" << layout.lua_state_global << ",+0x" << layout.global_state_mainthread << "}"
+                                  << std::dec << '\n';
                         cached_layout = layout;
                         global_states.push_back(global_state);
                     }
@@ -229,6 +272,10 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
             }
         }
     }
+
+    std::cout << "[diag] find_global_states collected=" << std::dec << global_states.size()
+              << " rejected_fakes=" << rejected_fakes
+              << " log_rejects=" << (log_rejects ? "on" : "off") << '\n';
 
     return global_states;
 }
@@ -389,24 +436,123 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     std::size_t pages_walked = 0;
     std::size_t blocks_checked = 0;
 
-    for (const auto global_state : global_states)
+    const auto page_shape = [&](std::uintptr_t candidate, std::int32_t& out_size, std::int32_t& out_block,
+                                std::int32_t& out_busy, std::uintptr_t& out_next) -> bool
     {
-        const auto allgcopages_addr = global_state + offsets::luau_vm::global_state_allgcopages;
-        auto page = memory.read<std::uintptr_t>(allgcopages_addr);
-        std::cout << "[scan] global_state=0x" << std::hex << global_state
-                  << " allgcopages_addr=0x" << allgcopages_addr
-                  << " page=0x" << page << std::dec << '\n';
+        if (candidate < 0x10000 || candidate >= 0x7ff000000000ULL)
+            return false;
 
+        out_next = memory.read<std::uintptr_t>(candidate + offsets::luau_vm::page_next);
+        out_size = memory.read<std::int32_t>(candidate + offsets::luau_vm::page_size);
+        out_block = memory.read<std::int32_t>(candidate + offsets::luau_vm::page_block_size);
+        out_busy = memory.read<std::int32_t>(candidate + offsets::luau_vm::page_busy_blocks);
+
+        if (out_size < 0x40 || out_size > 0x10000)
+            return false;
+        if (out_block < 0x30 || out_block > out_size)
+            return false;
+        if (out_busy < 0 || out_busy > out_size / out_block)
+            return false;
+        if (out_next != 0 && (out_next < 0x10000 || out_next >= 0x7ff000000000ULL))
+            return false;
+
+        return true;
+    };
+
+    for (std::size_t gs_index = 0; gs_index < global_states.size(); ++gs_index)
+    {
+        const auto global_state = global_states[gs_index];
+
+        const auto strt_hash = memory.read<std::uintptr_t>(global_state + 0x50);
+        const auto strt_nuse = memory.read<std::int32_t>(global_state + 0x68);
+        const auto cb_userdata = memory.read<std::uintptr_t>(global_state + 0x640);
+        const auto cb_onallocate = memory.read<std::uintptr_t>(global_state + 0x648);
+        const auto mainthread = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_mainthread);
+        const auto gs_24b0 = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_allpages);
+        const auto gs_24b8 = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_allgcopages);
+        const auto gs_24c0 = memory.read<std::uintptr_t>(global_state + 0x24c0);
+        const auto gs_24c8 = memory.read<std::uintptr_t>(global_state + 0x24c8);
+
+        std::cout << "[gs] [" << gs_index << "] global=0x" << std::hex << global_state
+                  << " +0x000=0x" << memory.read<std::uintptr_t>(global_state + 0x0)
+                  << " +0x008=0x" << memory.read<std::uintptr_t>(global_state + 0x8)
+                  << " +0x010=0x" << memory.read<std::uintptr_t>(global_state + 0x10)
+                  << " +0x018=0x" << memory.read<std::uintptr_t>(global_state + 0x18) << std::dec << '\n';
+        std::cout << "[gs] [" << gs_index << "] strt.hash=0x" << std::hex << strt_hash
+                  << " cb.userdata=0x" << cb_userdata
+                  << " cb.onallocate=0x" << cb_onallocate
+                  << " mainthread=0x" << mainthread << std::dec
+                  << " strt.nuse=" << strt_nuse << '\n';
+        std::cout << "[gs] [" << gs_index << "] 0x24b0(allpages)=0x" << std::hex << gs_24b0
+                  << " 0x24b8(allgcopages)=0x" << gs_24b8
+                  << " 0x24c0(sweepgcopage)=0x" << gs_24c0
+                  << " 0x24c8=0x" << gs_24c8 << std::dec << '\n';
+        std::cout << "[gs] [" << gs_index << "] verdict: strt=" << (strt_hash ? "live" : "zero")
+                  << " cb=" << ((cb_userdata || cb_onallocate) ? "live" : "zero")
+                  << " gc_list=" << ((gs_24b0 || gs_24b8) ? "live" : "zero") << '\n';
+
+        auto page = gs_24b8;
         const char* page_source = "allgcopages";
+
+        std::cout << "[scan] global_state=0x" << std::hex << global_state
+                  << " allgcopages_addr=0x" << (global_state + offsets::luau_vm::global_state_allgcopages)
+                  << " page=0x" << page << std::dec << '\n';
 
         if (page < 0x10000 || page >= 0x7ff000000000ULL)
         {
-            const auto allpages_addr = global_state + offsets::luau_vm::global_state_allpages;
-            const auto fallback = memory.read<std::uintptr_t>(allpages_addr);
-            std::cout << "[scan] falling back to allpages at 0x" << std::hex << allpages_addr
-                      << " page=0x" << fallback << std::dec << '\n';
-            page = fallback;
+            std::cout << "[scan] falling back to allpages at 0x" << std::hex
+                      << (global_state + offsets::luau_vm::global_state_allpages)
+                      << " page=0x" << gs_24b0 << std::dec << '\n';
+            page = gs_24b0;
             page_source = "allpages";
+        }
+
+        if (page < 0x10000 || page >= 0x7ff000000000ULL)
+        {
+            if (strt_hash || cb_userdata || cb_onallocate)
+            {
+                std::uintptr_t hunt_head = 0;
+                std::uintptr_t hunt_off = 0;
+
+                std::cout << "[pagehunt] [gs " << gs_index << "] strt/cb live, sweeping 0x2400..0x2500\n";
+                for (std::uintptr_t hoff = 0x2400; hoff < 0x2500; hoff += sizeof(std::uintptr_t))
+                {
+                    const auto cand = memory.read<std::uintptr_t>(global_state + hoff);
+                    std::int32_t hsize = 0;
+                    std::int32_t hblock = 0;
+                    std::int32_t hbusy = 0;
+                    std::uintptr_t hnext = 0;
+                    if (!page_shape(cand, hsize, hblock, hbusy, hnext))
+                        continue;
+
+                    std::cout << "[pagehunt] +0x" << std::hex << hoff << "=0x" << cand
+                              << " next=0x" << hnext << std::dec
+                              << " size=" << hsize << " block=" << hblock << " busy=" << hbusy
+                              << " MATCH\n";
+
+                    if (!hunt_head)
+                    {
+                        hunt_head = cand;
+                        hunt_off = hoff;
+                    }
+                }
+
+                if (hunt_head)
+                {
+                    std::cout << "[pagehunt] first match at +0x" << std::hex << hunt_off << std::dec
+                              << ", walking it\n";
+                    page = hunt_head;
+                    page_source = "pagehunt";
+                }
+                else
+                {
+                    std::cout << "[pagehunt] no page-shaped pointer in 0x2400..0x2500\n";
+                }
+            }
+            else
+            {
+                std::cout << "[pagehunt] [gs " << gs_index << "] skipped: strt and cb are zero, decoy state\n";
+            }
         }
 
         if (page < 0x10000 || page >= 0x7ff000000000ULL)

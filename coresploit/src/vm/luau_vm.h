@@ -40,6 +40,7 @@ public:
     std::size_t hooked_count() const;
 
     std::vector<std::uintptr_t> find_global_states();
+    void set_reject_logging(bool enabled) { log_rejects = enabled; }
     std::uintptr_t detected_lua_state_global() const { return cached_layout.lua_state_global; }
     std::uintptr_t detected_global_state_mainthread() const { return cached_layout.global_state_mainthread; }
 
@@ -57,6 +58,8 @@ private:
 
     attachment_t& attachment;
     vm_layout_t cached_layout{};
+    bool log_rejects = false;
+    mutable std::size_t rejected_fakes = 0;
     std::unordered_set<std::uintptr_t> hooked_protos;
     std::vector<hooked_proto_t> hooks;
 };
