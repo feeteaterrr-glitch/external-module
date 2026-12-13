@@ -68,36 +68,40 @@ namespace
         dump_ptr_fields("Jest", jest.address());
         dump_ptr_fields("PlayerListManager", player_list.address());
 
-        auto check_bc = [&](const char* label, std::uintptr_t mod_addr)
+        auto check_bc18 = [&](const char* label, std::uintptr_t mod_addr)
         {
-            std::cout << "[diag] bytecode candidates (u32 size at +0x20/+0x28) for " << label << ":\n";
-            for (std::uintptr_t off = 0x80; off <= 0x380; off += 0x8)
+            const auto container = memory.read<std::uintptr_t>(mod_addr + 0x120);
+            const auto ptr18 = memory.read<std::uintptr_t>(container + 0x18);
+            const auto sz28 = memory.read<std::size_t>(container + 0x28);
+            const auto cap30 = memory.read<std::size_t>(container + 0x30);
+            std::uint8_t head[16]{};
+            const bool ok = (ptr18 >= 0x10000 && ptr18 <= 0x7FFFFFFFFFFFULL) && memory.read_bytes(ptr18, head, sizeof(head));
+            std::cout << "[diag] " << label << " +0x120 container=0x" << container
+                      << " [+0x18]=0x" << ptr18
+                      << " [+0x28]=0x" << sz28
+                      << " [+0x30]=0x" << cap30
+                      << " read=" << (ok ? "ok" : "fail");
+            if (ok)
             {
-                const auto ptr = memory.read<std::uintptr_t>(mod_addr + off);
-                if (ptr < 0x10000 || ptr > 0x7FFFFFFFFFFFULL)
-                    continue;
-                const auto bc_ptr = memory.read<std::uintptr_t>(ptr + offsets::bytecode::pointer);
-                if (bc_ptr < 0x10000 || bc_ptr > 0x7FFFFFFFFFFFULL)
-                    continue;
-                const auto sz20 = memory.read<std::uint32_t>(ptr + 0x20);
-                const auto sz28 = memory.read<std::uint32_t>(ptr + 0x28);
-                std::uint8_t head[8]{};
-                if (memory.read_bytes(bc_ptr, head, sizeof(head)))
-                {
-                    std::cout << "  +0x" << off << " -> container=0x" << ptr
-                              << " bc_ptr=0x" << bc_ptr
-                              << " sz20=0x" << sz20
-                              << " sz28=0x" << sz28
-                              << " head=";
-                    for (auto b : head)
-                        std::cout << std::setw(2) << std::setfill('0') << static_cast<unsigned>(b);
-                    std::cout << std::setfill(' ') << '\n';
-                }
+                std::cout << " head=";
+                for (auto b : head)
+                    std::cout << std::setw(2) << std::setfill('0') << static_cast<unsigned>(b);
+                std::cout << std::setfill(' ');
             }
+            std::cout << '\n';
         };
 
-        check_bc("Jest", jest.address());
-        check_bc("PlayerListManager", player_list.address());
+        check_bc18("Jest", jest.address());
+        check_bc18("PlayerListManager", player_list.address());
+
+        luau_vm_t vm(attachment);
+        const auto gs = vm.find_global_states();
+        std::cout << "[diag] find_global_states count=" << std::dec << gs.size()
+                  << std::hex
+                  << " lua_state_global=0x" << vm.detected_lua_state_global()
+                  << " mainthread=0x" << vm.detected_global_state_mainthread() << '\n';
+        for (std::size_t i = 0; i < gs.size(); ++i)
+            std::cout << "  gs[" << i << "]=0x" << gs[i] << '\n';
         std::cout << std::dec << std::flush;
     }
 }

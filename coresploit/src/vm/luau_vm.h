@@ -39,6 +39,10 @@ public:
 
     std::size_t hooked_count() const;
 
+    std::vector<std::uintptr_t> find_global_states();
+    std::uintptr_t detected_lua_state_global() const { return cached_layout.lua_state_global; }
+    std::uintptr_t detected_global_state_mainthread() const { return cached_layout.global_state_mainthread; }
+
 private:
     struct vm_layout_t
     {
@@ -47,7 +51,6 @@ private:
         bool valid = false;
     };
 
-    std::vector<std::uintptr_t> find_global_states();
     bool validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out_global_state, vm_layout_t& out_layout) const;
     bool is_getsprd_proto(std::uintptr_t proto_addr) const;
     bool hook_proto(std::uintptr_t proto_addr);

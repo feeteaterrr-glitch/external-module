@@ -1,24 +1,45 @@
 NOW it did not crash at all, and here's console output:
 
-[diag] DataModel=0x1e7c4b50ec0 PlayerListManager=0x1e7c5334c20 Jest=0x1e7c602e520
-[diag] bytecode candidates for Jest (+0x80..+0x300):
-[diag] bytecode candidates for PlayerListManager (+0x80..+0x300):
-[diag] Jest vs PlayerListManager diffs (+0x100..+0x240):
-  +0x100: Jest=0xc609d370fdd4e198 PL=0x0
-  +0x120: Jest=0x1e78c81c740 PL=0x1e7bd510df0
-  +0x128: Jest=0xe80720072386f901 PL=0x1
-  +0x140: Jest=0x1e7c539c7c0 PL=0x1e7b01c4960
-  +0x150: Jest=0xffffffff00000b00 PL=0xffffffff00005dd5
-  +0x168: Jest=0xe9b85cba0031409a PL=0x0
-  +0x170: Jest=0xf72189ffa76f5c40 PL=0x0
-  +0x178: Jest=0xb5f47719df6cd62b PL=0x0
-  +0x188: Jest=0x1e7c602e6a0 PL=0x1e7c5334da0
-  +0x190: Jest=0x1e7bc589c40 PL=0x1e7c50bc880
-  +0x1b0: Jest=0x118ed00000000 PL=0x1153a00000000
-  +0x1e0: Jest=0x1e7c602d4a0 PL=0x1e7b4f87130
-  +0x1e8: Jest=0x1e78cc69be0 PL=0x1e7a9431150
-  +0x210: Jest=0xec00080801000000 PL=0x10801000000
-  +0x230: Jest=0xbf0c8d69ddb26e00 PL=0x0
-  +0x238: Jest=0x1e7b88e0df0 PL=0x1e7b62432e0
-  +0x240: Jest=0xa73957cf270a0467 PL=0x0
+[diag] DataModel=0x1f7173186c0 PlayerListManager=0x1f73dd4eca0 Jest=0x1f73ddf8820
+[diag] pointer targets for Jest:
+  +0x120 -> 0x1f700cfc920: [+0]=0x4a0e925ced79751b [+8]=0x11f9e5f9f1aea45b [+10]=0x0 [+18]=0x1f7030c0ce0 [+20]=0x1f702997c20 [+28]=0x5cf [+30]=0x5cf [+38]=0xfd
+  +0x140 -> 0x1f72b1c5e30: [+0]=0x1 [+8]=0x7ff7be3e12d0 [+10]=0x0 [+18]=0x0 [+20]=0x0 [+28]=0x6e6f [+30]=0x1 [+38]=0x7ff7be3e12d0
+  +0x190 -> 0x1f73998c760: [+0]=0x7ff7bbbea428 [+8]=0x300000002 [+10]=0x7ff7be3b21f0 [+18]=0x1f73ddf89a0 [+20]=0x7ff7bbbea428 [+28]=0x300000002 [+30]=0x7ff7be3b21f0 [+38]=0x1f73ddf8b20
+  +0x1e0 -> 0x1f73ddf77a0: [+0]=0x7ff7bbd4f908 [+8]=0x1f73ddf77a0 [+10]=0x1f73998c5e0 [+18]=0x7ff7be3898c0 [+20]=0x0 [+28]=0x0 [+30]=0x1199600000000 [+38]=0x0
+  +0x1e8 -> 0x1f700bf92b0: [+0]=0x664f7466656c [+8]=0x7000664f740074 [+10]=0x6 [+18]=0xf [+20]=0x2169 [+28]=0x100000002 [+30]=0x5a4574736554 [+38]=0x7000660065756c
+  +0x238 -> 0x1f73d7cdc00: [+0]=0x636136366633357b [+8]=0x342d386563392d64 [+10]=0x343263622d356265 [+18]=0x613762623630362d [+20]=0xaa007d6561376338 [+28]=0x5bf30000ad55ce79 [+30]=0x383833666538317b [+38]=0x342d346264322d30
+[diag] pointer targets for PlayerListManager:
+  +0x120 -> 0x1f7236c1430: [+0]=0x71576f1ba7792c06 [+8]=0x4e2fd432047324d9 [+10]=0x0 [+18]=0x1f71cb01e40 [+20]=0x1f71b098fa0 [+28]=0xc3 [+30]=0xcf [+38]=0x1702
+  +0x140 -> 0x1f729ce5710: [+0]=0x39 [+8]=0x7ff7be3e12d0 [+10]=0x1f73f8e00d0 [+18]=0x1f73f8e02b8 [+20]=0x1f73f8e0fa0 [+28]=0x776f687322006e6f [+30]=0x1f736ad1560 [+38]=0x0
+  +0x190 -> 0x1f739985100: [+0]=0x7ff7bbbea428 [+8]=0x400000002 [+10]=0x7ff7be3b21f0 [+18]=0x1f73dd4ee20 [+20]=0x7ff7bbbea428 [+28]=0x400000002 [+30]=0x7ff7be3b21f0 [+38]=0x1f73dd4efa0
+  +0x1e0 -> 0x1f703e7af70: [+0]=0x7ff7bbd7e320 [+8]=0x1f703e7af70 [+10]=0x1f73d802e80 [+18]=0x7ff7be348240 [+20]=0x0 [+28]=0x0 [+30]=0x1051900000000 [+38]=0x0
+  +0x1e8 -> 0x1f71c31eec0: [+0]=0x1f71ca39ae0 [+8]=0x0 [+10]=0x12 [+18]=0x1f [+20]=0x4214 [+28]=0x100000001 [+30]=0x74617453656d6147 [+38]=0x736e6f690073
+  +0x238 -> 0x1f73d7c2fb0: [+0]=0x383263663831317b [+8]=0x342d643664612d65 [+10]=0x663363622d626534 [+18]=0x336535323063342d [+20]=0x7d3266303438 [+28]=0x1f87538cb20 [+30]=0x353436333635357b [+38]=0x342d623166662d62
+[diag] bytecode candidates (u32 size at +0x20/+0x28) for Jest:
+  +0x98 -> container=0x7ff7bbd4f8d8 bc_ptr=0x7ff7b690b480 sz20=0xb690a000 sz28=0xbc4a2ae8 head=48895c2418488974
+  +0xe8 -> container=0x7ff7bbd4f8a8 bc_ptr=0x7ff7b6907fd0 sz20=0xb6907ca0 sz28=0xbc4a2a48 head=48895c2410574883
+  +0x180 -> container=0x7ff7bbd4f908 bc_ptr=0x7ff7b66b6530 sz20=0xb50753b0 sz28=0xb5075380 head=488b024c8bca488b
+  +0x188 -> container=0x1f73ddf89a0 bc_ptr=0x1f73998c760 sz20=0x0 sz28=0x0 head=28a4bebbf77f0000
+  +0x190 -> container=0x1f73998c760 bc_ptr=0x7ff7be3b21f0 sz20=0xbbbea428 sz28=0x2 head=90bad7bbf77f0000
+  +0x1e0 -> container=0x1f73ddf77a0 bc_ptr=0x1f73998c5e0 sz20=0x0 sz28=0x0 head=28a4bebbf77f0000
+  +0x218 -> container=0x7ff7bbd4f8d8 bc_ptr=0x7ff7b690b480 sz20=0xb690a000 sz28=0xbc4a2ae8 head=48895c2418488974
+  +0x268 -> container=0x7ff7bbd4f8a8 bc_ptr=0x7ff7b6907fd0 sz20=0xb6907ca0 sz28=0xbc4a2a48 head=48895c2410574883
+  +0x300 -> container=0x7ff7bbd4f908 bc_ptr=0x7ff7b66b6530 sz20=0xb50753b0 sz28=0xb5075380 head=488b024c8bca488b
+  +0x308 -> container=0x1f73ddf8b20 bc_ptr=0x1f73998c780 sz20=0x0 sz28=0x0 head=28a4bebbf77f0000
+  +0x310 -> container=0x1f73998c780 bc_ptr=0x7ff7be3b21f0 sz20=0xbbbea428 sz28=0x2 head=90bad7bbf77f0000
+  +0x360 -> container=0x1f73ddf77a0 bc_ptr=0x1f73998c5e0 sz20=0x0 sz28=0x0 head=28a4bebbf77f0000
+[diag] bytecode candidates (u32 size at +0x20/+0x28) for PlayerListManager:
+  +0x98 -> container=0x7ff7bbd4f8d8 bc_ptr=0x7ff7b690b480 sz20=0xb690a000 sz28=0xbc4a2ae8 head=48895c2418488974
+  +0xe8 -> container=0x7ff7bbd4f8a8 bc_ptr=0x7ff7b6907fd0 sz20=0xb6907ca0 sz28=0xbc4a2a48 head=48895c2410574883
+  +0x140 -> container=0x1f729ce5710 bc_ptr=0x1f73f8e00d0 sz20=0x3f8e0fa0 sz28=0x22006e6f head=58efe734f7010000
+  +0x180 -> container=0x7ff7bbd4f908 bc_ptr=0x7ff7b66b6530 sz20=0xb50753b0 sz28=0xb5075380 head=488b024c8bca488b
+  +0x188 -> container=0x1f73dd4ee20 bc_ptr=0x1f739985100 sz20=0x0 sz28=0x0 head=28a4bebbf77f0000
+  +0x190 -> container=0x1f739985100 bc_ptr=0x7ff7be3b21f0 sz20=0xbbbea428 sz28=0x2 head=90bad7bbf77f0000
+  +0x1e0 -> container=0x1f703e7af70 bc_ptr=0x1f73d802e80 sz20=0x0 sz28=0x0 head=28a4bebbf77f0000
+  +0x218 -> container=0x7ff7bbd4f8d8 bc_ptr=0x7ff7b690b480 sz20=0xb690a000 sz28=0xbc4a2ae8 head=48895c2418488974
+  +0x268 -> container=0x7ff7bbd4f8a8 bc_ptr=0x7ff7b6907fd0 sz20=0xb6907ca0 sz28=0xbc4a2a48 head=48895c2410574883
+  +0x300 -> container=0x7ff7bbd4f908 bc_ptr=0x7ff7b66b6530 sz20=0xb50753b0 sz28=0xb5075380 head=488b024c8bca488b
+  +0x308 -> container=0x1f73dd4efa0 bc_ptr=0x1f739985120 sz20=0x0 sz28=0x0 head=28a4bebbf77f0000
+  +0x310 -> container=0x1f739985120 bc_ptr=0x7ff7be3b21f0 sz20=0xbbbea428 sz28=0x2 head=90bad7bbf77f0000
+  +0x360 -> container=0x1f703e7b6f0 bc_ptr=0x1f73d802f00 sz20=0x0 sz28=0x0 head=28a4bebbf77f0000
 [diag] skipping executor.execute() so Roblox stays alive (press Enter to exit)
