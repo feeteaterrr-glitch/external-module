@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 struct hooked_proto_t final
@@ -40,6 +41,7 @@ public:
     std::size_t hooked_count() const;
 
     std::vector<std::uintptr_t> find_global_states();
+    std::vector<std::pair<std::uintptr_t, std::uintptr_t>> scan_script_context(std::uintptr_t script_context) const;
     void set_reject_logging(bool enabled) { log_rejects = enabled; }
     std::uintptr_t detected_lua_state_global() const { return cached_layout.lua_state_global; }
     std::uintptr_t detected_global_state_mainthread() const { return cached_layout.global_state_mainthread; }

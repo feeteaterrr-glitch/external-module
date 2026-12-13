@@ -207,6 +207,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
                       << " is tagged/low (< 0x1000000000), not a heap pointer\n";
 
         std::size_t heap_fields = 0;
+        std::unordered_set<std::uintptr_t> scanned_contexts;
         const std::array<std::pair<const char*, std::uintptr_t>, 3> hops{{
             {"+0x20", 0x20},
             {"+0x148", 0x148},
@@ -262,19 +263,34 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
                           << " -> shared=0x" << shared
                           << " -> script_context=0x" << script_context << std::dec << '\n';
 
-                if (script_context < 0x10000 || script_context >= 0x7ff000000000ULL)
+                if (script_context < 0x10000)
                     continue;
 
-                for (std::uintptr_t so = 0x0; so <= 0x400; so += sizeof(std::uintptr_t))
+                // ScriptContext is a module-range singleton, so the old
+                // `>= 0x7ff000000000` gate was rejecting the one address the
+                // shared_ptr route actually produced.
+                if (!scanned_contexts.insert(script_context).second)
+                    continue;
+
+                const auto sc_threads = scan_script_context(script_context);
+                for (const auto& hit : sc_threads)
                 {
-                    const auto cand = memory.read<std::uintptr_t>(script_context + so);
-                    if (cand < 0x10000 || cand >= 0x7ff000000000ULL)
+                    std::uintptr_t global_state = 0;
+                    vm_layout_t layout{};
+                    if (!tried.insert(hit.second).second)
                         continue;
-                    if (memory.read<std::uint8_t>(cand + offsets::luau_vm::gc_tt) != kLuaTThread)
+                    if (!validate_lua_state(hit.second, global_state, layout))
+                        continue;
+                    if (!seen.insert(global_state).second)
                         continue;
 
-                    std::cout << "[shared] script_context+0x" << std::hex << so
-                              << " -> lua_State=0x" << cand << std::dec << " tt=9\n";
+                    std::cout << "[+] gs[" << global_states.size() << "] script_context+0x"
+                              << std::hex << hit.first << " lua_State=0x" << hit.second
+                              << " global=0x" << global_state
+                              << " layout={+0x" << layout.lua_state_global << ",+0x" << layout.global_state_mainthread << "}"
+                              << std::dec << '\n';
+                    cached_layout = layout;
+                    global_states.push_back(global_state);
                 }
             }
         }
@@ -372,6 +388,142 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
               << " log_rejects=" << (log_rejects ? "on" : "off") << '\n';
 
     return global_states;
+}
+
+std::vector<std::pair<std::uintptr_t, std::uintptr_t>>
+luau_vm_t::scan_script_context(std::uintptr_t script_context) const
+{
+    std::vector<std::pair<std::uintptr_t, std::uintptr_t>> threads;
+    std::unordered_set<std::uintptr_t> found;
+    auto& memory = attachment.memory();
+
+    const auto is_heap = [](std::uintptr_t value)
+    {
+        return value >= 0x10000 && value < 0x7ff000000000ULL;
+    };
+
+    const auto is_thread = [&](std::uintptr_t value)
+    {
+        return value >= 0x10000 &&
+               memory.read<std::uint8_t>(value + offsets::luau_vm::gc_tt) == kLuaTThread;
+    };
+
+    const auto record = [&](const char* tag, std::uintptr_t off, std::uintptr_t target)
+    {
+        if (!is_thread(target) || !found.insert(target).second)
+            return;
+
+        std::cout << "[sc] THREAD " << tag << " +0x" << std::hex << off
+                  << " -> lua_State=0x" << target << std::dec << '\n';
+        threads.emplace_back(off, target);
+    };
+
+    const auto sweep = [&](const char* tag, std::uintptr_t base, std::uintptr_t span)
+    {
+        if (!is_heap(base))
+            return;
+
+        for (std::uintptr_t off = 0x0; off <= span; off += sizeof(std::uintptr_t))
+            record(tag, off, memory.read<std::uintptr_t>(base + off));
+    };
+
+    std::cout << "[sc] ScriptContext=0x" << std::hex << script_context << std::dec
+              << " sweep 0x0..0x800\n";
+
+    for (std::uintptr_t off = 0x0; off <= 0x800; off += sizeof(std::uintptr_t))
+    {
+        const auto value = memory.read<std::uintptr_t>(script_context + off);
+        if (value < 0x10000)
+            continue;
+
+        const bool module_range = value >= 0x7ff000000000ULL;
+        const auto tt = memory.read<std::uint8_t>(value + offsets::luau_vm::gc_tt);
+
+        std::cout << "[sc] +0x" << std::hex << off << "=0x" << value << std::dec
+                  << (module_range ? " module" : " heap")
+                  << " tt=" << static_cast<int>(tt);
+        if (tt == kLuaTThread)
+            std::cout << " THREAD";
+        std::cout << '\n';
+
+        if (tt == kLuaTThread && found.insert(value).second)
+            threads.emplace_back(off, value);
+
+        // shared_ptr pair -> payload -> RobloxExtraSpace.shared / Shared.scriptContext
+        const auto sp_a = memory.read<std::uintptr_t>(value + 0x18);
+        const auto sp_b = memory.read<std::uintptr_t>(value + 0x20);
+        if (is_heap(sp_a) && is_heap(sp_b))
+        {
+            std::cout << "[sc] pair at +0x" << std::hex << off
+                      << " = (0x" << sp_a << ",0x" << sp_b << ")" << std::dec << '\n';
+
+            for (const auto block : {sp_a, sp_b})
+            {
+                const auto payload = memory.read<std::uintptr_t>(block + 0x10);
+                if (!is_heap(payload))
+                    continue;
+
+                const auto p18 = memory.read<std::uintptr_t>(payload + 0x18);
+                const auto p28 = memory.read<std::uintptr_t>(payload + 0x28);
+
+                std::cout << "[sc] cb=0x" << std::hex << block << " -> payload=0x" << payload
+                          << " payload+0x18=0x" << p18 << " payload+0x28=0x" << p28
+                          << std::dec << '\n';
+
+                record("payload+0x18", off, p18);
+                record("payload+0x28", off, p28);
+
+                if (is_heap(p18))
+                {
+                    const auto inner = memory.read<std::uintptr_t>(p18 + 0x10);
+                    if (is_heap(inner))
+                    {
+                        std::cout << "[sc] payload+0x18 -> shared=0x" << std::hex << inner
+                                  << std::dec << '\n';
+                        record("payload+0x18->+0x10+0x28", off,
+                               memory.read<std::uintptr_t>(inner + 0x28));
+                        sweep("payload+0x18->+0x10", inner, 0x400);
+                    }
+                }
+            }
+        }
+
+        // RobloxExtraSpace: next/prev at 0x0/0x10, shared_ptr<Shared> at 0x18
+        const auto n0 = memory.read<std::uintptr_t>(value + 0x0);
+        const auto n10 = memory.read<std::uintptr_t>(value + 0x10);
+        if (!is_heap(n0) || !is_heap(n10))
+            continue;
+
+        std::cout << "[sc] extra_space? +0x" << std::hex << off << "=0x" << value
+                  << " next=0x" << n0 << " prev=0x" << n10 << std::dec << '\n';
+
+        const auto sp_ptr = memory.read<std::uintptr_t>(value + 0x18);
+        const auto sp_cb = memory.read<std::uintptr_t>(value + 0x20);
+
+        std::cout << "[sc] extra_space.shared(0x" << std::hex << sp_ptr
+                  << ",0x" << sp_cb << ")" << std::dec << '\n';
+
+        const std::array<std::uintptr_t, 3> shared_candidates{
+            sp_ptr,
+            is_heap(sp_cb) ? memory.read<std::uintptr_t>(sp_cb + 0x10) : 0,
+            is_heap(sp_ptr) ? memory.read<std::uintptr_t>(sp_ptr) : 0,
+        };
+
+        for (const auto shared : shared_candidates)
+        {
+            if (!is_heap(shared))
+                continue;
+
+            const auto sc = memory.read<std::uintptr_t>(shared + 0x28);
+            std::cout << "[sc] shared=0x" << std::hex << shared
+                      << " -> +0x28=0x" << sc << std::dec << '\n';
+            record("shared+0x28", off, sc);
+            sweep("shared+0x28", sc, 0x400);
+        }
+    }
+
+    std::cout << "[sc] threads found: " << std::dec << threads.size() << '\n';
+    return threads;
 }
 
 bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
