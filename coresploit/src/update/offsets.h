@@ -67,8 +67,11 @@ namespace offsets
 
         inline constexpr std::uintptr_t global_state_mainthread = 0xa8;
         inline constexpr std::uintptr_t global_state_mainthread_alt = 0x3e8;
-        inline constexpr std::uintptr_t global_state_allpages = 0x24b0;
-        inline constexpr std::uintptr_t global_state_allgcopages = 0x24b8;
+        // Page lists pinned by the Credoxy 3.6.4 dump for version-70bb79661b974de9.
+        // 74q4 said 0x24b0/0x24b8/0x24c0; those are stale and read zero.
+        inline constexpr std::uintptr_t global_state_sweepgcopage = 0x70;
+        inline constexpr std::uintptr_t global_state_allpages = 0x78;
+        inline constexpr std::uintptr_t global_state_allgcopages = 0x330;
 
         inline constexpr std::uintptr_t page_next = 0x18;
         inline constexpr std::uintptr_t page_size = 0x20;

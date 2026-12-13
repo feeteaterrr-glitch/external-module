@@ -436,29 +436,6 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     std::size_t pages_walked = 0;
     std::size_t blocks_checked = 0;
 
-    const auto page_shape = [&](std::uintptr_t candidate, std::int32_t& out_size, std::int32_t& out_block,
-                                std::int32_t& out_busy, std::uintptr_t& out_next) -> bool
-    {
-        if (candidate < 0x10000 || candidate >= 0x7ff000000000ULL)
-            return false;
-
-        out_next = memory.read<std::uintptr_t>(candidate + offsets::luau_vm::page_next);
-        out_size = memory.read<std::int32_t>(candidate + offsets::luau_vm::page_size);
-        out_block = memory.read<std::int32_t>(candidate + offsets::luau_vm::page_block_size);
-        out_busy = memory.read<std::int32_t>(candidate + offsets::luau_vm::page_busy_blocks);
-
-        if (out_size < 0x40 || out_size > 0x10000)
-            return false;
-        if (out_block < 0x30 || out_block > out_size)
-            return false;
-        if (out_busy < 0 || out_busy > out_size / out_block)
-            return false;
-        if (out_next != 0 && (out_next < 0x10000 || out_next >= 0x7ff000000000ULL))
-            return false;
-
-        return true;
-    };
-
     for (std::size_t gs_index = 0; gs_index < global_states.size(); ++gs_index)
     {
         const auto global_state = global_states[gs_index];
@@ -468,10 +445,9 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
         const auto cb_userdata = memory.read<std::uintptr_t>(global_state + 0x640);
         const auto cb_onallocate = memory.read<std::uintptr_t>(global_state + 0x648);
         const auto mainthread = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_mainthread);
-        const auto gs_24b0 = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_allpages);
-        const auto gs_24b8 = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_allgcopages);
-        const auto gs_24c0 = memory.read<std::uintptr_t>(global_state + 0x24c0);
-        const auto gs_24c8 = memory.read<std::uintptr_t>(global_state + 0x24c8);
+        const auto gs_allpages = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_allpages);
+        const auto gs_allgcopages = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_allgcopages);
+        const auto gs_sweepgcopage = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_sweepgcopage);
 
         std::cout << "[gs] [" << gs_index << "] global=0x" << std::hex << global_state
                   << " +0x000=0x" << memory.read<std::uintptr_t>(global_state + 0x0)
@@ -483,15 +459,16 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                   << " cb.onallocate=0x" << cb_onallocate
                   << " mainthread=0x" << mainthread << std::dec
                   << " strt.nuse=" << strt_nuse << '\n';
-        std::cout << "[gs] [" << gs_index << "] 0x24b0(allpages)=0x" << std::hex << gs_24b0
-                  << " 0x24b8(allgcopages)=0x" << gs_24b8
-                  << " 0x24c0(sweepgcopage)=0x" << gs_24c0
-                  << " 0x24c8=0x" << gs_24c8 << std::dec << '\n';
+        std::cout << "[gs] [" << gs_index << "] allpages=+0x" << std::hex
+                  << offsets::luau_vm::global_state_allpages << "=0x" << gs_allpages
+                  << " allgcopages=+0x" << offsets::luau_vm::global_state_allgcopages << "=0x" << gs_allgcopages
+                  << " sweepgcopage=+0x" << offsets::luau_vm::global_state_sweepgcopage << "=0x" << gs_sweepgcopage
+                  << std::dec << '\n';
         std::cout << "[gs] [" << gs_index << "] verdict: strt=" << (strt_hash ? "live" : "zero")
                   << " cb=" << ((cb_userdata || cb_onallocate) ? "live" : "zero")
-                  << " gc_list=" << ((gs_24b0 || gs_24b8) ? "live" : "zero") << '\n';
+                  << " gc_list=" << ((gs_allpages || gs_allgcopages) ? "live" : "zero") << '\n';
 
-        auto page = gs_24b8;
+        auto page = gs_allgcopages;
         const char* page_source = "allgcopages";
 
         std::cout << "[scan] global_state=0x" << std::hex << global_state
@@ -502,63 +479,17 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
         {
             std::cout << "[scan] falling back to allpages at 0x" << std::hex
                       << (global_state + offsets::luau_vm::global_state_allpages)
-                      << " page=0x" << gs_24b0 << std::dec << '\n';
-            page = gs_24b0;
+                      << " page=0x" << gs_allpages << std::dec << '\n';
+            page = gs_allpages;
             page_source = "allpages";
         }
 
         if (page < 0x10000 || page >= 0x7ff000000000ULL)
         {
-            if (strt_hash || cb_userdata || cb_onallocate)
-            {
-                std::uintptr_t hunt_head = 0;
-                std::uintptr_t hunt_off = 0;
-
-                std::cout << "[pagehunt] [gs " << gs_index << "] strt/cb live, sweeping 0x2400..0x2500\n";
-                for (std::uintptr_t hoff = 0x2400; hoff < 0x2500; hoff += sizeof(std::uintptr_t))
-                {
-                    const auto cand = memory.read<std::uintptr_t>(global_state + hoff);
-                    std::int32_t hsize = 0;
-                    std::int32_t hblock = 0;
-                    std::int32_t hbusy = 0;
-                    std::uintptr_t hnext = 0;
-                    if (!page_shape(cand, hsize, hblock, hbusy, hnext))
-                        continue;
-
-                    std::cout << "[pagehunt] +0x" << std::hex << hoff << "=0x" << cand
-                              << " next=0x" << hnext << std::dec
-                              << " size=" << hsize << " block=" << hblock << " busy=" << hbusy
-                              << " MATCH\n";
-
-                    if (!hunt_head)
-                    {
-                        hunt_head = cand;
-                        hunt_off = hoff;
-                    }
-                }
-
-                if (hunt_head)
-                {
-                    std::cout << "[pagehunt] first match at +0x" << std::hex << hunt_off << std::dec
-                              << ", walking it\n";
-                    page = hunt_head;
-                    page_source = "pagehunt";
-                }
-                else
-                {
-                    std::cout << "[pagehunt] no page-shaped pointer in 0x2400..0x2500\n";
-                }
-            }
-            else
-            {
-                std::cout << "[pagehunt] [gs " << gs_index << "] skipped: strt and cb are zero, decoy state\n";
-            }
-        }
-
-        if (page < 0x10000 || page >= 0x7ff000000000ULL)
-        {
-            std::cout << "[scan] both allgcopages and allpages are empty for global_state=0x"
-                      << std::hex << global_state << std::dec << ", skipping\n";
+            std::cout << "[scan] both allgcopages (+0x"
+                      << std::hex << offsets::luau_vm::global_state_allgcopages
+                      << ") and allpages (+0x" << offsets::luau_vm::global_state_allpages
+                      << ") are empty for global_state=0x" << global_state << std::dec << ", skipping\n";
             continue;
         }
 
@@ -578,6 +509,14 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                           << " next=0x" << next_page << std::dec
                           << " size=" << page_size << " block_size=" << block_size
                           << " busy=" << busy_blocks << '\n';
+
+                if (page_size < 0x40 || page_size > 0x10000 || block_size < 0x30 || block_size > page_size ||
+                    busy_blocks < 0 || busy_blocks > page_size / block_size)
+                {
+                    std::cout << "[scan] page struct mismatch at 0x" << std::hex << page << std::dec
+                              << ": page_size/block_size/busy_blocks do not fit lua_Page "
+                                 "(next=0x18 size=0x20 block=0x24 busy=0x34)\n";
+                }
             }
 
             if (busy_blocks > 0 && block_size >= min_closure_up0_size && block_size <= page_size && page_size <= 0x10000)
