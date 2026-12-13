@@ -88,9 +88,13 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
     if (memory.read<std::uint8_t>(lua_state + offsets::luau_vm::gc_tt) != kLuaTThread)
         return false;
 
-    const std::array<vm_layout_t, 2> candidates{{
+    const std::array<vm_layout_t, 6> candidates{{
         {offsets::luau_vm::lua_state_global, offsets::luau_vm::global_state_mainthread, true},
         {offsets::luau_vm::lua_state_global_alt, offsets::luau_vm::global_state_mainthread_alt, true},
+        {0x10, 0x98, true},
+        {0x20, 0xb8, true},
+        {0x18, 0x88, true},
+        {0x70, 0x400, true},
     }};
 
     for (const auto& candidate : candidates)
