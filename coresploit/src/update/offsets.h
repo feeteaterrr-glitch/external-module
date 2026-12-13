@@ -44,8 +44,9 @@ namespace offsets
 
     namespace bytecode
     {
-        inline constexpr std::uintptr_t pointer = 0x10;
+        inline constexpr std::uintptr_t pointer = 0x18;
         inline constexpr std::uintptr_t size = 0x28;
+        inline constexpr std::uintptr_t capacity = 0x30;
     }
 
     namespace task_scheduler

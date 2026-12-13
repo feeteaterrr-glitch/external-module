@@ -93,6 +93,7 @@ namespace
         std::uintptr_t container;
         std::uintptr_t old_buffer;
         std::size_t old_size;
+        std::size_t old_capacity;
         std::uintptr_t new_buffer;
         bool active = true;
 
@@ -108,6 +109,7 @@ namespace
             //@funnyfreak228_ was here.
             memory.write(container + offsets::bytecode::pointer, old_buffer);
             memory.write(container + offsets::bytecode::size, old_size);
+            memory.write(container + offsets::bytecode::capacity, old_capacity);
             memory.free(new_buffer);
             active = false;
         }
@@ -263,6 +265,7 @@ bool executor_t::execute(const std::string& source, std::string& error)
 
     const auto old_buffer = memory.read<std::uintptr_t>(container + offsets::bytecode::pointer);
     const auto old_size = memory.read<std::size_t>(container + offsets::bytecode::size);
+    const auto old_capacity = memory.read<std::size_t>(container + offsets::bytecode::capacity);
     const auto new_buffer = memory.allocate(bytecode.size());
     if (!new_buffer)
     {
@@ -270,7 +273,7 @@ bool executor_t::execute(const std::string& source, std::string& error)
         return false;
     }
 
-    bytecode_guard_t guard{memory, container, old_buffer, old_size, new_buffer};
+    bytecode_guard_t guard{memory, container, old_buffer, old_size, old_capacity, new_buffer};
     if (!memory.write_bytes(new_buffer, bytecode.data(), bytecode.size()))
     {
         error = "failed to write remote bytecode";
@@ -286,6 +289,7 @@ bool executor_t::execute(const std::string& source, std::string& error)
 
     if (!memory.write(container + offsets::bytecode::pointer, new_buffer) ||
         !memory.write(container + offsets::bytecode::size, bytecode.size()) ||
+        !memory.write(container + offsets::bytecode::capacity, bytecode.size() + 1) ||
         !memory.write(jest.address() + offsets::module_script::state, 0) ||
         !memory.write(jest.address() + offsets::module_script::is_core_script, true) ||
         !memory.write(player_list.address() + offsets::module_script::self, jest.address()))

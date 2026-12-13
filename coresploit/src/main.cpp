@@ -125,9 +125,12 @@ int main()
 
     dump_module_diagnostics(attachment);
 
-    std::cout << "[diag] skipping executor.execute() so Roblox stays alive (press Enter to exit)\n" << std::flush;
-    std::cin.get();
-    return 0;
+    executor_t executor(attachment);
+    std::string error;
+    if (!executor.execute(source, error))
+        return fail("failed to execute script: " + error);
 
+    std::cout << "[+] script executed successfully\n";
+    std::cin.get();
     return 0;
 }
