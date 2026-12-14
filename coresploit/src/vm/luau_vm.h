@@ -2,6 +2,7 @@
 
 #include "attachment/attach.h"
 
+#include <array>
 #include <cstdint>
 #include <iosfwd>
 #include <string>
@@ -39,6 +40,12 @@ public:
 
     std::size_t scan_and_hook_getsprd();
     void update_hooked_aim(bool active, float x, float y, float z) const;
+
+    // TEST SWITCH: when true, update_hooked_aim ignores the IPC vector and
+    // always writes k_forced_aim_dir, so a hit isolates "stub executes" from
+    // "IPC dir is wrong". Set back to false once the split is decided.
+    static constexpr bool k_force_aim_dir = true;
+    static constexpr std::array<float, 3> k_forced_aim_dir{ 0.0f, 1.0f, 0.0f };
 
     std::size_t hooked_count() const;
 

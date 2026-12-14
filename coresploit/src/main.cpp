@@ -187,12 +187,28 @@ namespace
             if (now - last_log >= log_period)
             {
                 last_log = now;
-                std::cout << "[aim] active=" << (active ? 1 : 0)
-                          << " dir=(" << x << "," << y << "," << z << ")"
-                          << " hooks=" << vm.hooked_count()
-                          << " writes=" << writes
-                          << " ipc=" << (ok ? "ok" : "fail")
-                          << '\n' << std::flush;
+
+                if (active && luau_vm_t::k_force_aim_dir)
+                {
+                    std::cout << "[aim] active=1 dir=(" << luau_vm_t::k_forced_aim_dir[0]
+                              << ',' << luau_vm_t::k_forced_aim_dir[1]
+                              << ',' << luau_vm_t::k_forced_aim_dir[2] << ")"
+                              << " FIXED-TEST"
+                              << " ipc_dir=(" << x << "," << y << "," << z << ")"
+                              << " hooks=" << vm.hooked_count()
+                              << " writes=" << writes
+                              << " ipc=" << (ok ? "ok" : "fail")
+                              << '\n' << std::flush;
+                }
+                else
+                {
+                    std::cout << "[aim] active=" << (active ? 1 : 0)
+                              << " dir=(" << x << "," << y << "," << z << ")"
+                              << " hooks=" << vm.hooked_count()
+                              << " writes=" << writes
+                              << " ipc=" << (ok ? "ok" : "fail")
+                              << '\n' << std::flush;
+                }
             }
 
             std::this_thread::sleep_for(tick);
