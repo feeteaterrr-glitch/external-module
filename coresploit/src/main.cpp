@@ -6,6 +6,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -17,6 +18,17 @@
 
 namespace
 {
+    std::atomic<bool> g_aim_running{ true };
+
+    BOOL WINAPI on_console_ctrl(DWORD event_type)
+    {
+        if (event_type == CTRL_C_EVENT || event_type == CTRL_BREAK_EVENT)
+        {
+            g_aim_running.store(false);
+            return TRUE;
+        }
+        return FALSE;
+    }
     int fail(const std::string& message)
     {
         std::cerr << message << '\n';
@@ -103,6 +115,90 @@ namespace
             std::cout << "  gs[" << i << "]=0x" << gs[i] << '\n';
         std::cout << std::dec << std::flush;
     }
+
+    void run_aim_loop(luau_vm_t& vm)
+    {
+        SetConsoleCtrlHandler(on_console_ctrl, TRUE);
+
+        ipc_values_t ipc{};
+        bool ipc_ready = vm.resolve_ipc(ipc);
+        if (ipc_ready)
+        {
+            std::cout << "[aim] ipc resolved active=0x" << std::hex << ipc.active_instance
+                      << " x=0x" << ipc.aim_x_instance
+                      << " y=0x" << ipc.aim_y_instance
+                      << " z=0x" << ipc.aim_z_instance << std::dec
+                      << " hooks=" << vm.hooked_count() << '\n' << std::flush;
+        }
+        else
+        {
+            std::cout << "[aim] ipc not found (CoreGui.__coresploit_ipc), retrying every 500ms\n"
+                      << std::flush;
+        }
+
+        constexpr auto tick = std::chrono::milliseconds(8);
+        constexpr auto retry_period = std::chrono::milliseconds(500);
+        constexpr auto log_period = std::chrono::milliseconds(500);
+
+        auto last_log = std::chrono::steady_clock::now();
+        auto last_retry = last_log;
+        std::uint64_t writes = 0;
+        std::uint64_t read_fails = 0;
+
+        while (g_aim_running.load())
+        {
+            const auto now = std::chrono::steady_clock::now();
+
+            if (!ipc_ready && now - last_retry >= retry_period)
+            {
+                last_retry = now;
+                ipc_ready = vm.resolve_ipc(ipc);
+                if (ipc_ready)
+                    std::cout << "[aim] ipc resolved hooks=" << vm.hooked_count() << '\n' << std::flush;
+            }
+
+            bool active = false;
+            float x = 0.0f;
+            float y = 0.0f;
+            float z = 0.0f;
+            bool ok = false;
+
+            if (ipc_ready)
+            {
+                ok = vm.read_ipc_aim(ipc, active, x, y, z);
+                if (ok)
+                {
+                    vm.update_hooked_aim(active, x, y, z);
+                    ++writes;
+                }
+                else
+                {
+                    ++read_fails;
+                    if (read_fails % 125 == 1)
+                        std::cout << "[aim] read_ipc_aim failed (fails=" << read_fails
+                                  << "), re-resolving\n" << std::flush;
+                    ipc_ready = vm.resolve_ipc(ipc);
+                    last_retry = now;
+                }
+            }
+
+            if (now - last_log >= log_period)
+            {
+                last_log = now;
+                std::cout << "[aim] active=" << (active ? 1 : 0)
+                          << " dir=(" << x << "," << y << "," << z << ")"
+                          << " hooks=" << vm.hooked_count()
+                          << " writes=" << writes
+                          << " ipc=" << (ok ? "ok" : "fail")
+                          << '\n' << std::flush;
+            }
+
+            std::this_thread::sleep_for(tick);
+        }
+
+        SetConsoleCtrlHandler(on_console_ctrl, FALSE);
+        std::cout << "[aim] loop stopped writes=" << writes << '\n' << std::flush;
+    }
 }
 
 int main()
@@ -137,6 +233,14 @@ int main()
     std::cout << "[+] scan_and_hook_getsprd newly_hooked=" << std::dec << newly_hooked
               << " total_hooks=" << vm.hooked_count() << '\n' << std::flush;
 
-    std::cin.get();
+    if (vm.hooked_count() == 0)
+    {
+        std::cout << "[aim] no hooks installed, aim loop would write nothing; "
+                     "holding on stdin\n" << std::flush;
+        std::cin.get();
+        return 0;
+    }
+
+    run_aim_loop(vm);
     return 0;
 }
