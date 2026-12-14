@@ -70,8 +70,8 @@ private:
     bool log_rejects = false;
     bool job_route_enabled = false;
     mutable std::size_t rejected_fakes = 0;
-    mutable std::size_t nups13_probed = 0;
-    mutable std::size_t nups13_with_velocity = 0;
+    mutable std::size_t velocity_probed = 0;
+    mutable std::size_t velocity_hits = 0;
     std::unordered_set<std::uintptr_t> hooked_protos;
     std::vector<hooked_proto_t> hooks;
 };

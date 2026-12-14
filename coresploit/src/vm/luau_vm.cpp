@@ -1092,14 +1092,11 @@ bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
 
     auto& memory = attachment.memory();
 
-    // getSPRD is the only proto with nups=13 whose k pool carries the
-    // "Velocity" field name. "BulletSettings" is reached through
-    // getrawmetatable(config).__index, so it is not a constant; "Velocity" is
-    // the GETTABLEKS key and therefore is.
-    const auto nups = memory.read<std::uint8_t>(proto_addr + offsets::luau_vm::proto_nups);
-    if (nups != kGetSprdNups)
-        return false;
-
+    // No nups gate: getSPRD has 13 upvalues, but so do ~315 unrelated UI
+    // protos, so nups does not separate it. The "Velocity" field name is a
+    // GETTABLEKS key and therefore a real k constant in getSPRD and only in
+    // getSPRD; "BulletSettings" is reached through
+    // getrawmetatable(config).__index and never appears in k.
     const auto k_ptr = memory.read<std::uintptr_t>(proto_addr + offsets::luau_vm::proto_k);
     const auto code_ptr = memory.read<std::uintptr_t>(proto_addr + offsets::luau_vm::proto_code);
     const auto sizek = memory.read<std::int32_t>(proto_addr + offsets::luau_vm::proto_sizek);
@@ -1107,7 +1104,7 @@ bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
     if (k_ptr < 0x10000 || code_ptr < 0x10000 || sizek <= 0 || sizek > 4096 || sizecode <= 0 || sizecode > 8192)
         return false;
 
-    ++nups13_probed;
+    ++velocity_probed;
 
     std::vector<std::uint8_t> k_buf(static_cast<std::size_t>(sizek) * offsets::luau_vm::tvalue_size);
     if (!memory.read_bytes(k_ptr, k_buf.data(), k_buf.size()))
@@ -1141,19 +1138,15 @@ bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
             bullet_index = i;
     }
 
-    std::cout << "[filter] nups13 proto=0x" << std::hex << proto_addr << std::dec
-              << " sizek=" << sizek << " sizecode=" << sizecode
-              << " Velocity=" << (velocity_index >= 0 ? "yes" : "no")
-              << " BulletSettings=" << (bullet_index >= 0 ? "yes" : "no");
-
     if (velocity_index < 0)
-    {
-        std::cout << '\n';
         return false;
-    }
 
-    ++nups13_with_velocity;
-    std::cout << " -> candidate\n";
+    ++velocity_hits;
+    std::cout << "[filter] velocity proto=0x" << std::hex << proto_addr << std::dec
+              << " k[" << velocity_index << "]=\"Velocity\""
+              << " nups=" << static_cast<int>(memory.read<std::uint8_t>(proto_addr + offsets::luau_vm::proto_nups))
+              << " sizek=" << sizek << " sizecode=" << sizecode
+              << " BulletSettings=" << (bullet_index >= 0 ? "yes" : "no") << '\n';
     return true;
 }
 
@@ -1260,8 +1253,8 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
     std::size_t pages_walked = 0;
     std::size_t blocks_checked = 0;
-    nups13_probed = 0;
-    nups13_with_velocity = 0;
+    velocity_probed = 0;
+    velocity_hits = 0;
     std::size_t fn_blocks = 0;
     std::size_t fn_isc0 = 0;
     std::size_t fn_isc1 = 0;
@@ -1338,22 +1331,70 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
             {gs_sweepgcopage, offsets::luau_vm::global_state_sweepgcopage, "sweepgcopage"},
         };
 
+        std::size_t shape_scan_hits = 0;
+        std::size_t shape_scan_near = 0;
+
         for (std::uintptr_t gso = 0x40; gso <= 0x600; gso += sizeof(std::uintptr_t))
         {
             const auto value = memory.read<std::uintptr_t>(global_state + gso);
-            if (!page_shaped(value))
+            if (value < 0x10000 || value >= 0x7ff000000000ULL)
                 continue;
 
-            bool known = false;
-            for (const auto& head : heads)
-                known = known || head.address == value;
+            if (page_shaped(value))
+            {
+                ++shape_scan_hits;
 
-            if (!known)
-                heads.push_back({value, gso, "shape-scan"});
+                bool known = false;
+                for (const auto& head : heads)
+                    known = known || head.address == value;
+
+                if (!known)
+                    heads.push_back({value, gso, "shape-scan"});
+                continue;
+            }
+
+            // Partial shape: a heap pointer carrying a plausible pageSize is
+            // either a page under a different block layout or a stale head.
+            const auto ps = memory.read<std::int32_t>(value + offsets::luau_vm::page_size);
+            const auto bs = memory.read<std::int32_t>(value + offsets::luau_vm::page_block_size);
+            const auto bb = memory.read<std::int32_t>(value + offsets::luau_vm::page_busy_blocks);
+            if (ps < 0x40 || ps > 0x100000)
+                continue;
+
+            ++shape_scan_near;
+            if (shape_scan_near <= 8)
+            {
+                std::cout << "[gs] [" << gs_index << "] near-miss +0x" << std::hex << gso
+                          << "=0x" << value << std::dec
+                          << " size=" << ps << " block_size=" << bs << " busy=" << bb << '\n';
+            }
         }
 
+        const auto report_head = [&](const char* label, std::uintptr_t field)
+        {
+            const auto value = memory.read<std::uintptr_t>(global_state + field);
+            std::cout << "[gs] [" << gs_index << "] head " << label << " +0x" << std::hex << field
+                      << "=0x" << value << std::dec
+                      << " shaped=" << (page_shaped(value) ? "yes" : "no");
+
+            if (value >= 0x10000 && value < 0x7ff000000000ULL)
+            {
+                std::cout << " size=" << memory.read<std::int32_t>(value + offsets::luau_vm::page_size)
+                          << " block_size=" << memory.read<std::int32_t>(value + offsets::luau_vm::page_block_size)
+                          << " busy=" << memory.read<std::int32_t>(value + offsets::luau_vm::page_busy_blocks);
+            }
+
+            std::cout << '\n';
+        };
+
+        report_head("sweepgcopage", offsets::luau_vm::global_state_sweepgcopage);
+        report_head("allpages", offsets::luau_vm::global_state_allpages);
+        report_head("allgcopages", offsets::luau_vm::global_state_allgcopages);
+
         std::cout << "[scan] global_state=0x" << std::hex << global_state << std::dec
-                  << " page_heads=" << heads.size() << '\n';
+                  << " page_heads=" << heads.size()
+                  << " shape_scan_hits=" << shape_scan_hits
+                  << " shape_scan_near=" << shape_scan_near << '\n';
 
         std::unordered_set<std::uintptr_t> visited_pages;
         std::size_t pages_this_state = 0;
@@ -1494,12 +1535,6 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                                 }
                             }
 
-                            if (nups == kGetSprdNups && first_dump_of_proto && code_dumps < proto_dump_cap)
-                            {
-                                ++code_dumps;
-                                dump_proto_code("nups13", proto);
-                            }
-
                             if (!probed_protos.insert(proto).second)
                                 continue;
                             if (!is_getsprd_proto(proto))
@@ -1510,6 +1545,13 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                                       << " closure{isc=" << static_cast<int>(isc)
                                       << " nups=" << static_cast<int>(nups)
                                       << " up0_tt=" << up0_tt << "}\n";
+
+                            if (code_dumps < proto_dump_cap)
+                            {
+                                ++code_dumps;
+                                dump_proto_code("velocity", proto);
+                            }
+
                             dump_proto_debugname("hit", proto, global_state);
 
                             if (hooked_protos.contains(proto))
@@ -1549,8 +1591,8 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
               << " code_dumps=" << code_dumps
               << " string_slots_in_dumps=" << dump_strings << '\n';
 
-    std::cout << "[proto] velocity scan nups13_probed=" << nups13_probed
-              << " nups13_with_velocity=" << nups13_with_velocity << '\n';
+    std::cout << "[proto] velocity scan probed=" << velocity_probed
+              << " hits=" << velocity_hits << '\n';
 
     const auto top_counts = [](const std::map<int, std::size_t>& hist, std::size_t cap)
     {
