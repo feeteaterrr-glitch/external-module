@@ -90,6 +90,7 @@ namespace offsets
         inline constexpr std::uintptr_t closure_l_uprefs = 0x20;
 
         inline constexpr std::uintptr_t proto_nups = 0x6;
+        inline constexpr std::uintptr_t proto_source = 0x40;
         inline constexpr std::uintptr_t proto_debugname = 0x48;
         inline constexpr std::uintptr_t proto_k = 0x60;
         inline constexpr std::uintptr_t proto_code = 0x68;
@@ -101,6 +102,11 @@ namespace offsets
         inline constexpr std::uintptr_t tstring_data = 0x18;
         inline constexpr std::uintptr_t tvalue_tag = 0xc;
         inline constexpr std::uintptr_t tvalue_size = 0x10;
+
+        // Udata: CommonHeader{tt,marked,memcat} then tag at +0x3, len at +0x4,
+        // metatable at +0x8, payload at +0x10 (lobject.h Udata).
+        inline constexpr std::uintptr_t udata_tag = 0x3;
+        inline constexpr std::uintptr_t udata_len = 0x4;
     }
 
     namespace dyn_bytecode // ty daddy dyn for this awesome bytecode signer

@@ -814,7 +814,8 @@ void luau_vm_t::dump_proto_debugname(const char* tag, std::uintptr_t proto, std:
               << hexbytes(raw.data(), len) << '\n';
 }
 
-void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto) const
+void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto,
+                                std::int32_t skip_before, std::int32_t max_lines) const
 {
     auto& memory = attachment.memory();
 
@@ -872,7 +873,7 @@ void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto) const
         return;
     }
 
-    constexpr std::int32_t word_cap = 64;
+    constexpr std::int32_t word_cap = 1024;
     const auto words_n = sizecode < word_cap ? sizecode : word_cap;
 
     std::array<std::uint32_t, word_cap> words{};
@@ -908,12 +909,23 @@ void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto) const
     };
 
     std::cout << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
-              << " sizecode=" << sizecode << " showing=" << words_n << '\n';
+              << " sizecode=" << sizecode << " from=" << skip_before
+              << " limit=" << max_lines << '\n';
 
-    for (std::int32_t i = 0; i < words_n;)
+    std::int32_t printed = 0;
+    for (std::int32_t i = 0; i < words_n && printed < max_lines;)
     {
         const auto word = words[static_cast<std::size_t>(i)];
         const auto op = static_cast<int>(LUAU_INSN_OP(word));
+        const auto width = Luau::getOpLength(static_cast<LuauOpcode>(op));
+
+        if (i < skip_before)
+        {
+            i += width > 0 ? width : 1;
+            continue;
+        }
+
+        ++printed;
         const auto a = static_cast<int>(LUAU_INSN_A(word));
         const auto c = static_cast<int>((word >> 24) & 0xff);
         const auto d = static_cast<std::int32_t>(word) >> 16;
@@ -942,7 +954,7 @@ void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto) const
         }
 
         std::cout << '\n';
-        i += Luau::getOpLength(static_cast<LuauOpcode>(op));
+        i += width > 0 ? width : 1;
     }
 }
 
@@ -1085,68 +1097,90 @@ std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t clos
     return strings_read;
 }
 
-bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
+bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr, std::uintptr_t closure, std::int32_t up0_tt) const
 {
-    if (proto_addr < 0x10000)
+    if (proto_addr < 0x10000 || closure < 0x10000)
         return false;
 
     auto& memory = attachment.memory();
 
-    // No nups gate: getSPRD has 13 upvalues, but so do ~315 unrelated UI
-    // protos, so nups does not separate it. The "Velocity" field name is a
-    // GETTABLEKS key and therefore a real k constant in getSPRD and only in
-    // getSPRD; "BulletSettings" is reached through
-    // getrawmetatable(config).__index and never appears in k.
+    const auto is_heap = [](std::uintptr_t value)
+    {
+        return value >= 0x10000 && value < 0x7ff000000000ULL;
+    };
+
+    // Structural gate. getSPRD is a Luau closure (isc=0), nups=13, upvalue 0
+    // is the gun-config userdata (tt=8), and the body is a real function.
+    // No string discriminator: "Velocity" was never in its k pool, so any
+    // k-based filter rejects the target. Shape and source separate it.
+    const auto isc = memory.read<std::uint8_t>(closure + offsets::luau_vm::closure_isc);
+    const auto closure_nups = memory.read<std::uint8_t>(closure + offsets::luau_vm::closure_nupvalues);
+    const auto nups = memory.read<std::uint8_t>(proto_addr + offsets::luau_vm::proto_nups);
+
+    if (up0_tt != kLuaTUserdata || isc != 0 || nups != kGetSprdNups)
+        return false;
+
     const auto k_ptr = memory.read<std::uintptr_t>(proto_addr + offsets::luau_vm::proto_k);
     const auto code_ptr = memory.read<std::uintptr_t>(proto_addr + offsets::luau_vm::proto_code);
     const auto sizek = memory.read<std::int32_t>(proto_addr + offsets::luau_vm::proto_sizek);
     const auto sizecode = memory.read<std::int32_t>(proto_addr + offsets::luau_vm::proto_sizecode);
-    if (k_ptr < 0x10000 || code_ptr < 0x10000 || sizek <= 0 || sizek > 4096 || sizecode <= 0 || sizecode > 8192)
+    if (!is_heap(k_ptr) || !is_heap(code_ptr) || sizek <= 0 || sizek > 4096)
         return false;
 
-    ++velocity_probed;
-
-    std::vector<std::uint8_t> k_buf(static_cast<std::size_t>(sizek) * offsets::luau_vm::tvalue_size);
-    if (!memory.read_bytes(k_ptr, k_buf.data(), k_buf.size()))
+    constexpr std::int32_t min_words = 40;
+    constexpr std::int32_t max_words = 800;
+    if (sizecode < min_words || sizecode > max_words)
         return false;
 
-    int velocity_index = -1;
-    int bullet_index = -1;
+    const auto up0 = memory.read<std::uintptr_t>(closure + offsets::luau_vm::closure_l_uprefs);
+    if (!is_heap(up0))
+        return false;
 
-    for (std::int32_t i = 0; i < sizek; ++i)
+    const auto utag = memory.read<std::uint8_t>(up0 + offsets::luau_vm::udata_tag);
+    const auto ulen = memory.read<std::int32_t>(up0 + offsets::luau_vm::udata_len);
+    const auto source_raw = memory.read<std::uintptr_t>(proto_addr + offsets::luau_vm::proto_source);
+
+    ++struct_probed;
+    ++struct_hits;
+
+    constexpr std::size_t filter_line_cap = 48;
+    constexpr std::size_t dump_cap = 8;
+
+    if (struct_hits <= filter_line_cap)
     {
-        const auto* slot = k_buf.data() + static_cast<std::size_t>(i) * offsets::luau_vm::tvalue_size;
-        const auto tt = *reinterpret_cast<const std::int32_t*>(slot + offsets::luau_vm::tvalue_tag);
-        if (tt != kLuaTString)
-            continue;
+        std::cout << "[filter] struct proto=0x" << std::hex << proto_addr
+                  << " code=0x" << code_ptr
+                  << " closure=0x" << closure
+                  << " isc=" << static_cast<int>(isc)
+                  << " nups=" << static_cast<int>(nups)
+                  << " closure_nups=" << static_cast<int>(closure_nups)
+                  << " up0=0x" << up0
+                  << " up0_tt=" << up0_tt
+                  << " utag=" << static_cast<int>(utag)
+                  << " ulen=" << ulen
+                  << " sizek=" << sizek
+                  << " sizecode=" << sizecode
+                  << " source_raw=0x" << source_raw << std::dec << '\n';
 
-        const auto tstr = *reinterpret_cast<const std::uintptr_t*>(slot);
-        if (tstr < 0x10000)
-            continue;
-
-        const auto len = memory.read<std::uint32_t>(tstr + offsets::luau_vm::tstring_len);
-        if (len != 14 && len != 8)
-            continue;
-
-        std::string str(len, '\0');
-        if (!memory.read_bytes(tstr + offsets::luau_vm::tstring_data, str.data(), len))
-            continue;
-
-        if (str == "Velocity" && velocity_index < 0)
-            velocity_index = i;
-        if (str == "BulletSettings" && bullet_index < 0)
-            bullet_index = i;
+        std::cout << "[filter]   source raw=0x" << std::hex << source_raw
+                  << " neg=0x" << (~source_raw) << std::dec
+                  << " tstring=" << (is_heap(source_raw) ? "raw"
+                                    : (is_heap(~source_raw) ? "inverted" : "none"))
+                  << '\n';
+    }
+    else if (struct_hits == filter_line_cap + 1)
+    {
+        std::cout << "[filter] further structural hits logged silently\n";
     }
 
-    if (velocity_index < 0)
-        return false;
+    if (struct_hits <= dump_cap)
+    {
+        const auto tail_from = sizecode > 40 ? sizecode - 40 : 0;
+        dump_proto_code("gsprd-head", proto_addr, 0, 40);
+        dump_proto_code("gsprd-tail", proto_addr, tail_from, 40);
+        dump_proto_constants("gsprd", closure, proto_addr);
+    }
 
-    ++velocity_hits;
-    std::cout << "[filter] velocity proto=0x" << std::hex << proto_addr << std::dec
-              << " k[" << velocity_index << "]=\"Velocity\""
-              << " nups=" << static_cast<int>(memory.read<std::uint8_t>(proto_addr + offsets::luau_vm::proto_nups))
-              << " sizek=" << sizek << " sizecode=" << sizecode
-              << " BulletSettings=" << (bullet_index >= 0 ? "yes" : "no") << '\n';
     return true;
 }
 
@@ -1253,8 +1287,8 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
     std::size_t pages_walked = 0;
     std::size_t blocks_checked = 0;
-    velocity_probed = 0;
-    velocity_hits = 0;
+    struct_probed = 0;
+    struct_hits = 0;
     std::size_t fn_blocks = 0;
     std::size_t fn_isc0 = 0;
     std::size_t fn_isc1 = 0;
@@ -1273,7 +1307,50 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     std::map<int, std::size_t> nups_hist;
     std::map<int, std::size_t> up0_hist;
     std::unordered_set<std::uintptr_t> probed_protos;
+    std::vector<std::uintptr_t> shape_candidates;
     std::vector<std::uint8_t> page_buf;
+
+    // Opcode census over a proto body. Instruction widths come from
+    // Luau::getOpLength so AUX words are never decoded as opcodes.
+    const auto proto_shape = [&](std::uintptr_t proto, std::int32_t& muls, std::int32_t& adds,
+                                 std::int32_t& subs, std::int32_t& divs, std::int32_t& calls,
+                                 std::int32_t& rets) -> std::int32_t
+    {
+        constexpr std::int32_t word_cap = 512;
+
+        const auto code = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_code);
+        const auto sizecode = memory.read<std::int32_t>(proto + offsets::luau_vm::proto_sizecode);
+        if (code < 0x10000 || code >= 0x7ff000000000ULL || sizecode <= 0 || sizecode > 8192)
+            return 0;
+
+        const auto words_n = sizecode < word_cap ? sizecode : word_cap;
+
+        std::array<std::uint32_t, word_cap> words{};
+        if (!memory.read_bytes(code, words.data(), static_cast<std::size_t>(words_n) * sizeof(std::uint32_t)))
+            return 0;
+
+        for (std::int32_t i = 0; i < words_n;)
+        {
+            switch (static_cast<int>(LUAU_INSN_OP(words[static_cast<std::size_t>(i)])))
+            {
+            case LOP_MUL:
+            case LOP_MULK: ++muls; break;
+            case LOP_ADD:
+            case LOP_ADDK: ++adds; break;
+            case LOP_SUB:
+            case LOP_SUBK: ++subs; break;
+            case LOP_DIV:
+            case LOP_DIVK: ++divs; break;
+            case LOP_CALL: ++calls; break;
+            case LOP_RETURN: ++rets; break;
+            default: break;
+            }
+
+            i += Luau::getOpLength(static_cast<LuauOpcode>(LUAU_INSN_OP(words[static_cast<std::size_t>(i)])));
+        }
+
+        return words_n;
+    };
 
     for (std::size_t gs_index = 0; gs_index < global_states.size(); ++gs_index)
     {
@@ -1537,32 +1614,36 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
                             if (!probed_protos.insert(proto).second)
                                 continue;
-                            if (!is_getsprd_proto(proto))
+                            if (!is_getsprd_proto(proto, closure, up0_tt))
                                 continue;
 
                             ++fn_const_hit;
-                            std::cout << "[scan] getSPRD proto=0x" << std::hex << proto << std::dec
-                                      << " closure{isc=" << static_cast<int>(isc)
-                                      << " nups=" << static_cast<int>(nups)
-                                      << " up0_tt=" << up0_tt << "}\n";
+
+                            std::int32_t muls = 0, adds = 0, subs = 0, divs = 0, calls = 0, rets = 0;
+                            const auto words = proto_shape(proto, muls, adds, subs, divs, calls, rets);
+
+                            if (fn_const_hit <= 64)
+                            {
+                                std::cout << "[shape] proto=0x" << std::hex << proto << std::dec
+                                          << " words=" << words
+                                          << " mul=" << muls << " add=" << adds << " sub=" << subs
+                                          << " div=" << divs << " call=" << calls
+                                          << " ret=" << rets
+                                          << " nups=" << static_cast<int>(nups) << '\n';
+                            }
 
                             if (code_dumps < proto_dump_cap)
                             {
                                 ++code_dumps;
-                                dump_proto_code("velocity", proto);
+                                dump_proto_code("struct", proto);
                             }
 
-                            dump_proto_debugname("hit", proto, global_state);
-
-                            if (hooked_protos.contains(proto))
+                            if (muls + adds + subs + divs < 2 || rets == 0)
                                 continue;
 
-                            if (hook_proto(proto))
-                            {
-                                std::cout << "[+] successfully hooked proto=0x" << std::hex << proto << std::dec << '\n';
-                                hooked_protos.insert(proto);
-                                ++newly_hooked;
-                            }
+                            std::cout << "[shape]   arithmetic candidate proto=0x"
+                                      << std::hex << proto << std::dec << '\n';
+                            shape_candidates.push_back(proto);
                         }
                     }
 
@@ -1570,6 +1651,32 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                 }
             }
         }
+    }
+
+    if (shape_candidates.size() == 1)
+    {
+        const auto proto = shape_candidates.front();
+        std::cout << "[hook] single arithmetic candidate, hooking proto=0x" << std::hex << proto << std::dec << '\n';
+
+        if (!hooked_protos.contains(proto) && hook_proto(proto))
+        {
+            std::cout << "[+] successfully hooked proto=0x" << std::hex << proto << std::dec << '\n';
+            hooked_protos.insert(proto);
+            ++newly_hooked;
+        }
+        else
+        {
+            std::cout << "[hook] hook_proto rejected proto=0x" << std::hex << proto << std::dec << '\n';
+        }
+    }
+    else if (shape_candidates.size() > 1)
+    {
+        std::cout << "[hook] skipped: " << shape_candidates.size()
+                  << " arithmetic candidates, refine the filter from the [shape]/[code] lines\n";
+    }
+    else
+    {
+        std::cout << "[hook] skipped: no arithmetic candidate in the structural set\n";
     }
 
     std::cout << "[scan] finished: newly_hooked=" << newly_hooked
@@ -1591,8 +1698,9 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
               << " code_dumps=" << code_dumps
               << " string_slots_in_dumps=" << dump_strings << '\n';
 
-    std::cout << "[proto] velocity scan probed=" << velocity_probed
-              << " hits=" << velocity_hits << '\n';
+    std::cout << "[proto] structural scan probed=" << struct_probed
+              << " hits=" << struct_hits
+              << " arithmetic_candidates=" << shape_candidates.size() << '\n';
 
     const auto top_counts = [](const std::map<int, std::size_t>& hist, std::size_t cap)
     {
