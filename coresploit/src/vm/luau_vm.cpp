@@ -3,6 +3,7 @@
 #include "update/offsets.h"
 
 #include <Luau/Bytecode.h>
+#include <Luau/BytecodeUtils.h>
 
 #include <iostream>
 #include <algorithm>
@@ -813,6 +814,138 @@ void luau_vm_t::dump_proto_debugname(const char* tag, std::uintptr_t proto, std:
               << hexbytes(raw.data(), len) << '\n';
 }
 
+void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto) const
+{
+    auto& memory = attachment.memory();
+
+    const auto opname = [](int op) -> const char*
+    {
+        switch (op)
+        {
+        case LOP_LOADNIL: return "LOADNIL";
+        case LOP_LOADB: return "LOADB";
+        case LOP_LOADN: return "LOADN";
+        case LOP_LOADK: return "LOADK";
+        case LOP_MOVE: return "MOVE";
+        case LOP_GETGLOBAL: return "GETGLOBAL";
+        case LOP_GETUPVAL: return "GETUPVAL";
+        case LOP_GETIMPORT: return "GETIMPORT";
+        case LOP_GETTABLE: return "GETTABLE";
+        case LOP_SETTABLE: return "SETTABLE";
+        case LOP_GETTABLEKS: return "GETTABLEKS";
+        case LOP_SETTABLEKS: return "SETTABLEKS";
+        case LOP_GETTABLEN: return "GETTABLEN";
+        case LOP_NEWTABLE: return "NEWTABLE";
+        case LOP_NAMECALL: return "NAMECALL";
+        case LOP_CALL: return "CALL";
+        case LOP_RETURN: return "RETURN";
+        case LOP_JUMP: return "JUMP";
+        case LOP_JUMPIF: return "JUMPIF";
+        case LOP_JUMPIFNOT: return "JUMPIFNOT";
+        case LOP_ADD: return "ADD";
+        case LOP_SUB: return "SUB";
+        case LOP_MUL: return "MUL";
+        case LOP_DIV: return "DIV";
+        case LOP_ADDK: return "ADDK";
+        case LOP_SUBK: return "SUBK";
+        case LOP_MULK: return "MULK";
+        case LOP_DIVK: return "DIVK";
+        case LOP_MINUS: return "MINUS";
+        case LOP_FASTCALL: return "FASTCALL";
+        case LOP_FASTCALL1: return "FASTCALL1";
+        case LOP_FASTCALL2: return "FASTCALL2";
+        case LOP_FASTCALL2K: return "FASTCALL2K";
+        default: return nullptr;
+        }
+    };
+
+    const auto code = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_code);
+    const auto sizecode = memory.read<std::int32_t>(proto + offsets::luau_vm::proto_sizecode);
+    const auto k = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_k);
+    const auto sizek = memory.read<std::int32_t>(proto + offsets::luau_vm::proto_sizek);
+
+    if (code < 0x10000 || code >= 0x7ff000000000ULL || sizecode <= 0 || sizecode > 8192)
+    {
+        std::cout << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
+                  << " unreadable code (code=0x" << std::hex << code << std::dec
+                  << " sizecode=" << sizecode << ")\n";
+        return;
+    }
+
+    constexpr std::int32_t word_cap = 64;
+    const auto words_n = sizecode < word_cap ? sizecode : word_cap;
+
+    std::array<std::uint32_t, word_cap> words{};
+    if (!memory.read_bytes(code, words.data(), static_cast<std::size_t>(words_n) * sizeof(std::uint32_t)))
+    {
+        std::cout << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
+                  << " code bytes unreadable\n";
+        return;
+    }
+
+    const auto kstring = [&](int index) -> std::string
+    {
+        if (index < 0 || index >= sizek || k < 0x10000)
+            return {};
+
+        const auto slot = k + static_cast<std::uintptr_t>(index) * offsets::luau_vm::tvalue_size;
+        if (memory.read<std::int32_t>(slot + offsets::luau_vm::tvalue_tag) != kLuaTString)
+            return {};
+
+        const auto tstr = memory.read<std::uintptr_t>(slot);
+        if (tstr < 0x10000)
+            return {};
+
+        const auto len = memory.read<std::uint32_t>(tstr + offsets::luau_vm::tstring_len);
+        if (len == 0 || len > 64)
+            return {};
+
+        std::string text(len, '\0');
+        if (!memory.read_bytes(tstr + offsets::luau_vm::tstring_data, text.data(), len))
+            return {};
+
+        return text;
+    };
+
+    std::cout << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
+              << " sizecode=" << sizecode << " showing=" << words_n << '\n';
+
+    for (std::int32_t i = 0; i < words_n;)
+    {
+        const auto word = words[static_cast<std::size_t>(i)];
+        const auto op = static_cast<int>(LUAU_INSN_OP(word));
+        const auto a = static_cast<int>(LUAU_INSN_A(word));
+        const auto c = static_cast<int>((word >> 24) & 0xff);
+        const auto d = static_cast<std::int32_t>(word) >> 16;
+
+        const auto* name = opname(op);
+        std::cout << "[code]   " << i << " op=" << op << ' ' << (name ? name : "?")
+                  << " A=" << a << " C=" << c << " D=" << d;
+
+        if (op == LOP_GETTABLEKS || op == LOP_SETTABLEKS || op == LOP_NAMECALL)
+        {
+            const auto key = kstring(c);
+            std::cout << " key=" << (key.empty() ? std::string("<k?") + std::to_string(c) + ">"
+                                                 : std::string("\"") + key + "\"");
+        }
+        else if (op == LOP_GETIMPORT || op == LOP_LOADK)
+        {
+            const auto key = kstring(d);
+            std::cout << " k[" << d << "]=" << (key.empty() ? "<non-string>" : "\"" + key + "\"");
+        }
+        else if (op == LOP_GETGLOBAL && i + 1 < words_n)
+        {
+            const auto aux = words[static_cast<std::size_t>(i) + 1];
+            const auto key = kstring(static_cast<int>(aux & 0xffffff));
+            std::cout << " aux=k[" << (aux & 0xffffff) << "]="
+                      << (key.empty() ? "<non-string>" : "\"" + key + "\"");
+        }
+
+        std::cout << '\n';
+        i += Luau::getOpLength(static_cast<LuauOpcode>(op));
+    }
+}
+
 std::string luau_vm_t::read_proto_debugname(std::uintptr_t proto, std::uintptr_t global_state) const
 {
     auto& memory = attachment.memory();
@@ -952,18 +1085,19 @@ std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t clos
     return strings_read;
 }
 
-bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr, std::uintptr_t global_state) const
+bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
 {
     if (proto_addr < 0x10000)
         return false;
 
     auto& memory = attachment.memory();
 
-    // Filter is the decoded debug name, matching the original script's
-    // debug.getinfo(v).name == "getSPRD". The constant pool never contains
-    // "BulletSettings": that lookup goes through the metatable __index.
-    const auto name = read_proto_debugname(proto_addr, global_state);
-    if (name.find("getSPRD") == std::string::npos)
+    // getSPRD is the only proto with nups=13 whose k pool carries the
+    // "Velocity" field name. "BulletSettings" is reached through
+    // getrawmetatable(config).__index, so it is not a constant; "Velocity" is
+    // the GETTABLEKS key and therefore is.
+    const auto nups = memory.read<std::uint8_t>(proto_addr + offsets::luau_vm::proto_nups);
+    if (nups != kGetSprdNups)
         return false;
 
     const auto k_ptr = memory.read<std::uintptr_t>(proto_addr + offsets::luau_vm::proto_k);
@@ -973,46 +1107,53 @@ bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr, std::uintptr_t globa
     if (k_ptr < 0x10000 || code_ptr < 0x10000 || sizek <= 0 || sizek > 4096 || sizecode <= 0 || sizecode > 8192)
         return false;
 
-    std::cout << "[filter] debugname=\"" << name << "\" proto=0x"
-              << std::hex << proto_addr << std::dec
-              << " nups=" << static_cast<int>(memory.read<std::uint8_t>(proto_addr + offsets::luau_vm::proto_nups))
-              << " sizek=" << sizek << " sizecode=" << sizecode;
+    ++nups13_probed;
 
-    // Confirmation only: report whether the velocity keys sit in k as well.
     std::vector<std::uint8_t> k_buf(static_cast<std::size_t>(sizek) * offsets::luau_vm::tvalue_size);
-    if (memory.read_bytes(k_ptr, k_buf.data(), k_buf.size()))
+    if (!memory.read_bytes(k_ptr, k_buf.data(), k_buf.size()))
+        return false;
+
+    int velocity_index = -1;
+    int bullet_index = -1;
+
+    for (std::int32_t i = 0; i < sizek; ++i)
     {
-        bool bullet = false;
-        bool velocity = false;
+        const auto* slot = k_buf.data() + static_cast<std::size_t>(i) * offsets::luau_vm::tvalue_size;
+        const auto tt = *reinterpret_cast<const std::int32_t*>(slot + offsets::luau_vm::tvalue_tag);
+        if (tt != kLuaTString)
+            continue;
 
-        for (std::int32_t i = 0; i < sizek; ++i)
-        {
-            const auto* slot = k_buf.data() + static_cast<std::size_t>(i) * offsets::luau_vm::tvalue_size;
-            const auto tt = *reinterpret_cast<const std::int32_t*>(slot + offsets::luau_vm::tvalue_tag);
-            if (tt != kLuaTString)
-                continue;
+        const auto tstr = *reinterpret_cast<const std::uintptr_t*>(slot);
+        if (tstr < 0x10000)
+            continue;
 
-            const auto tstr = *reinterpret_cast<const std::uintptr_t*>(slot);
-            if (tstr < 0x10000)
-                continue;
+        const auto len = memory.read<std::uint32_t>(tstr + offsets::luau_vm::tstring_len);
+        if (len != 14 && len != 8)
+            continue;
 
-            const auto len = memory.read<std::uint32_t>(tstr + offsets::luau_vm::tstring_len);
-            if (len != 14 && len != 8)
-                continue;
+        std::string str(len, '\0');
+        if (!memory.read_bytes(tstr + offsets::luau_vm::tstring_data, str.data(), len))
+            continue;
 
-            std::string str(len, '\0');
-            if (!memory.read_bytes(tstr + offsets::luau_vm::tstring_data, str.data(), len))
-                continue;
-
-            bullet = bullet || str == "BulletSettings";
-            velocity = velocity || str == "Velocity";
-        }
-
-        std::cout << " k{BulletSettings=" << (bullet ? "yes" : "no")
-                  << " Velocity=" << (velocity ? "yes" : "no") << '}';
+        if (str == "Velocity" && velocity_index < 0)
+            velocity_index = i;
+        if (str == "BulletSettings" && bullet_index < 0)
+            bullet_index = i;
     }
 
-    std::cout << '\n';
+    std::cout << "[filter] nups13 proto=0x" << std::hex << proto_addr << std::dec
+              << " sizek=" << sizek << " sizecode=" << sizecode
+              << " Velocity=" << (velocity_index >= 0 ? "yes" : "no")
+              << " BulletSettings=" << (bullet_index >= 0 ? "yes" : "no");
+
+    if (velocity_index < 0)
+    {
+        std::cout << '\n';
+        return false;
+    }
+
+    ++nups13_with_velocity;
+    std::cout << " -> candidate\n";
     return true;
 }
 
@@ -1119,6 +1260,8 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
     std::size_t pages_walked = 0;
     std::size_t blocks_checked = 0;
+    nups13_probed = 0;
+    nups13_with_velocity = 0;
     std::size_t fn_blocks = 0;
     std::size_t fn_isc0 = 0;
     std::size_t fn_isc1 = 0;
@@ -1132,6 +1275,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     std::size_t dump_strings = 0;
     constexpr std::size_t proto_dump_cap = 20;
     std::size_t debugname_dumps = 0;
+    std::size_t code_dumps = 0;
     std::unordered_set<std::uintptr_t> dumped_protos;
     std::map<int, std::size_t> nups_hist;
     std::map<int, std::size_t> up0_hist;
@@ -1350,9 +1494,15 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                                 }
                             }
 
+                            if (nups == kGetSprdNups && first_dump_of_proto && code_dumps < proto_dump_cap)
+                            {
+                                ++code_dumps;
+                                dump_proto_code("nups13", proto);
+                            }
+
                             if (!probed_protos.insert(proto).second)
                                 continue;
-                            if (!is_getsprd_proto(proto, global_state))
+                            if (!is_getsprd_proto(proto))
                                 continue;
 
                             ++fn_const_hit;
@@ -1396,7 +1546,11 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
               << " up0_ud_seen=" << up0ud_seen
               << " up0_ud_dumps=" << up0ud_dumps
               << " debugname_dumps=" << debugname_dumps
+              << " code_dumps=" << code_dumps
               << " string_slots_in_dumps=" << dump_strings << '\n';
+
+    std::cout << "[proto] velocity scan nups13_probed=" << nups13_probed
+              << " nups13_with_velocity=" << nups13_with_velocity << '\n';
 
     const auto top_counts = [](const std::map<int, std::size_t>& hist, std::size_t cap)
     {
