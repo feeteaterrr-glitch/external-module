@@ -47,7 +47,13 @@ public:
     static constexpr bool k_force_aim_dir = true;
     static constexpr std::array<float, 3> k_forced_aim_dir{ 0.0f, 1.0f, 0.0f };
 
+    // TEST SWITCH: when true, active is forced to 1 every tick so no live
+    // target in the script's FOV is needed to drive the stub.
+    static constexpr bool k_force_aim_active = true;
+
     std::size_t hooked_count() const;
+    const std::vector<hooked_proto_t>& hooked_list() const { return hooks; }
+    bool verify_hook_write() const;
 
     std::vector<std::uintptr_t> find_global_states();
     std::vector<std::pair<std::uintptr_t, std::uintptr_t>> scan_script_context(std::uintptr_t script_context) const;

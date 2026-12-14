@@ -142,6 +142,24 @@ namespace
         constexpr auto retry_period = std::chrono::milliseconds(500);
         constexpr auto log_period = std::chrono::milliseconds(500);
 
+        if (luau_vm_t::k_force_aim_active)
+        {
+            std::cout << "[aim] FORCED TEST armed hooks=" << vm.hooked_count()
+                      << " (active pinned 1, dir pinned "
+                      << luau_vm_t::k_forced_aim_dir[0] << ','
+                      << luau_vm_t::k_forced_aim_dir[1] << ','
+                      << luau_vm_t::k_forced_aim_dir[2] << ", IPC ignored)\n";
+            for (const auto& hook : vm.hooked_list())
+            {
+                std::cout << "[aim]   hook proto=0x" << std::hex << hook.proto_address
+                          << " active_tvalue=0x" << hook.active_tvalue
+                          << " dir_tvalue=0x" << hook.dir_tvalue << std::dec << '\n';
+            }
+            if (vm.hooked_count() == 0)
+                std::cout << "[aim]   no hooks installed - forced writes go nowhere\n";
+            std::cout << std::flush;
+        }
+
         auto last_log = std::chrono::steady_clock::now();
         auto last_retry = last_log;
         std::uint64_t writes = 0;
@@ -168,12 +186,7 @@ namespace
             if (ipc_ready)
             {
                 ok = vm.read_ipc_aim(ipc, active, x, y, z);
-                if (ok)
-                {
-                    vm.update_hooked_aim(active, x, y, z);
-                    ++writes;
-                }
-                else
+                if (!ok)
                 {
                     ++read_fails;
                     if (read_fails % 125 == 1)
@@ -184,16 +197,35 @@ namespace
                 }
             }
 
+            if (luau_vm_t::k_force_aim_active)
+            {
+                // Forced test: write every tick whether or not the IPC resolves
+                // and whether or not the script reports a target.
+                vm.update_hooked_aim(1, 0.0f, 1.0f, 0.0f);
+                ++writes;
+
+                if (writes == 1)
+                {
+                    vm.verify_hook_write();
+                    std::cout << std::flush;
+                }
+            }
+            else if (ok)
+            {
+                vm.update_hooked_aim(active, x, y, z);
+                ++writes;
+            }
+
             if (now - last_log >= log_period)
             {
                 last_log = now;
 
-                if (active && luau_vm_t::k_force_aim_dir)
+                if (luau_vm_t::k_force_aim_active)
                 {
-                    std::cout << "[aim] active=1 dir=(" << luau_vm_t::k_forced_aim_dir[0]
+                    std::cout << "[aim] FORCED active=1 dir=(" << luau_vm_t::k_forced_aim_dir[0]
                               << ',' << luau_vm_t::k_forced_aim_dir[1]
                               << ',' << luau_vm_t::k_forced_aim_dir[2] << ")"
-                              << " FIXED-TEST"
+                              << " ipc_active=" << (active ? 1 : 0)
                               << " ipc_dir=(" << x << "," << y << "," << z << ")"
                               << " hooks=" << vm.hooked_count()
                               << " writes=" << writes

@@ -1813,30 +1813,51 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 void luau_vm_t::update_hooked_aim(bool active, float x, float y, float z) const
 {
     auto& memory = attachment.memory();
-    const std::int32_t active_val = active ? 1 : 0;
-    const std::array<float, 3> vec = (active && k_force_aim_dir)
+
+    // TEST PATH: while the switches are on, IPC is ignored entirely - active is
+    // pinned to 1 and the dir is pinned to k_forced_aim_dir every tick.
+    const std::int32_t active_val = (k_force_aim_active || active) ? 1 : 0;
+    const std::array<float, 3> vec = k_force_aim_dir
                                          ? k_forced_aim_dir
                                          : std::array<float, 3>{ x, y, z };
 
     for (const auto& hook : hooks)
     {
         memory.write(hook.active_tvalue, active_val);
-        if (!active)
-            continue;
-
         memory.write_bytes(hook.dir_tvalue, vec.data(), sizeof(vec));
 
-        if (k_force_aim_dir)
-        {
-            vlog() << "[aim] forced write proto=0x" << std::hex << hook.proto_address
-                   << " dir_tvalue=0x" << hook.dir_tvalue
-                   << " active_tvalue=0x" << hook.active_tvalue << std::dec
-                   << " dir=(" << vec[0] << ',' << vec[1] << ',' << vec[2] << ")\n";
-        }
+        vlog() << "[aim] write proto=0x" << std::hex << hook.proto_address
+               << " active_tvalue=0x" << hook.active_tvalue
+               << " dir_tvalue=0x" << hook.dir_tvalue << std::dec
+               << " active=" << active_val
+               << " dir=(" << vec[0] << ',' << vec[1] << ',' << vec[2] << ")\n";
     }
 }
 
 std::size_t luau_vm_t::hooked_count() const
 {
     return hooks.size();
+}
+
+bool luau_vm_t::verify_hook_write() const
+{
+    auto& memory = attachment.memory();
+    bool all_ok = true;
+
+    for (const auto& hook : hooks)
+    {
+        const auto active_back = memory.read<std::int32_t>(hook.active_tvalue);
+        std::array<float, 3> dir_back{};
+        const bool dir_ok = memory.read_bytes(hook.dir_tvalue, dir_back.data(), sizeof(dir_back));
+
+        const bool ok = dir_ok && active_back == 1;
+        all_ok = all_ok && ok;
+
+        std::cout << "[aim] readback proto=0x" << std::hex << hook.proto_address << std::dec
+                  << " active=" << active_back
+                  << " dir=(" << dir_back[0] << ',' << dir_back[1] << ',' << dir_back[2] << ")"
+                  << " ok=" << (ok ? 1 : 0) << '\n';
+    }
+
+    return all_ok;
 }
