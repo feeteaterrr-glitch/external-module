@@ -3,6 +3,7 @@
 #include "attachment/attach.h"
 
 #include <cstdint>
+#include <iosfwd>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -45,6 +46,7 @@ public:
     std::vector<std::pair<std::uintptr_t, std::uintptr_t>> scan_script_context(std::uintptr_t script_context) const;
     void set_reject_logging(bool enabled) { log_rejects = enabled; }
     void set_job_route(bool enabled) { job_route_enabled = enabled; }
+    void set_verbose(bool enabled) { verbose = enabled; }
     std::uintptr_t detected_lua_state_global() const { return cached_layout.lua_state_global; }
     std::uintptr_t detected_global_state_mainthread() const { return cached_layout.global_state_mainthread; }
 
@@ -63,13 +65,17 @@ private:
     void dump_proto_code(const char* tag, std::uintptr_t proto,
                          std::int32_t skip_before = 0, std::int32_t max_lines = 64) const;
     std::string read_proto_debugname(std::uintptr_t proto, std::uintptr_t global_state) const;
+    std::string read_proto_source(std::uintptr_t proto) const;
     bool is_getsprd_proto(std::uintptr_t proto_addr, std::uintptr_t closure, std::int32_t up0_tt) const;
     bool hook_proto(std::uintptr_t proto_addr);
+
+    std::ostream& vlog() const;
 
     attachment_t& attachment;
     vm_layout_t cached_layout{};
     bool log_rejects = false;
     bool job_route_enabled = false;
+    bool verbose = false;
     mutable std::size_t rejected_fakes = 0;
     mutable std::size_t struct_probed = 0;
     mutable std::size_t struct_hits = 0;

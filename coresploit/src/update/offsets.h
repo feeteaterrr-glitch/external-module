@@ -90,7 +90,8 @@ namespace offsets
         inline constexpr std::uintptr_t closure_l_uprefs = 0x20;
 
         inline constexpr std::uintptr_t proto_nups = 0x6;
-        inline constexpr std::uintptr_t proto_source = 0x40;
+        inline constexpr std::uintptr_t proto_source = 0x8;    // PROTO_SOURCE_ENC (74q4); ~-encoded when ptrencactive
+        inline constexpr std::uintptr_t proto_locvars = 0x40;
         inline constexpr std::uintptr_t proto_debugname = 0x48;
         inline constexpr std::uintptr_t proto_k = 0x60;
         inline constexpr std::uintptr_t proto_code = 0x68;

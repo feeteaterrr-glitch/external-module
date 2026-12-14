@@ -10,11 +10,18 @@
 #include <array>
 #include <cstring>
 #include <map>
+#include <streambuf>
 #include <string>
 #include <utility>
 
 namespace
 {
+    class null_buffer_t final : public std::streambuf
+    {
+    protected:
+        std::streamsize xsputn(const char*, std::streamsize count) override { return count; }
+        int overflow(int ch) override { return ch; }
+    };
     constexpr std::uint8_t kLuaTBoolean = 1;
     constexpr std::uint8_t kLuaTVector = 4;
     constexpr std::uint8_t kLuaTString = 5;
@@ -44,6 +51,13 @@ namespace
 luau_vm_t::luau_vm_t(attachment_t& attachment)
     : attachment(attachment)
 {
+}
+
+std::ostream& luau_vm_t::vlog() const
+{
+    static null_buffer_t sink;
+    static std::ostream null_stream(&sink);
+    return verbose ? std::cout : null_stream;
 }
 
 bool luau_vm_t::resolve_ipc(ipc_values_t& out_ipc) const
@@ -98,10 +112,10 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
         if (!log_rejects)
             return;
 
-        std::cout << "[val] reject: 4GB-aligned fake " << what << "=0x" << std::hex << value;
+        vlog() << "[val] reject: 4GB-aligned fake " << what << "=0x" << std::hex << value;
         if (origin)
-            std::cout << " from lua_state=0x" << origin;
-        std::cout << std::dec << '\n';
+            vlog() << " from lua_state=0x" << origin;
+        vlog() << std::dec << '\n';
     };
 
     if (lua_state < 0x10000 || lua_state >= 0x7ff000000000ULL)
@@ -146,7 +160,7 @@ bool luau_vm_t::validate_lua_state(std::uintptr_t lua_state, std::uintptr_t& out
         if (memory.read<std::uintptr_t>(mainthread + candidate.lua_state_global) != global_state)
             continue;
 
-        std::cout << "[+] validate_lua_state PASS (c" << c_idx << "): lua_state=0x" << std::hex << lua_state
+        vlog() << "[+] validate_lua_state PASS (c" << c_idx << "): lua_state=0x" << std::hex << lua_state
                   << " global=0x" << global_state << " mainthread=0x" << mainthread << std::dec << '\n';
 
         out_global_state = global_state;
@@ -169,13 +183,13 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
 
     if (!job_route_enabled || !global_states.empty())
     {
-        std::cout << "[diag] find_global_states collected=" << std::dec << global_states.size()
+        vlog() << "[diag] find_global_states collected=" << std::dec << global_states.size()
                   << " rejected_fakes=" << rejected_fakes
                   << " job_route=" << (job_route_enabled ? "on" : "off") << '\n';
         return global_states;
     }
 
-    std::cout << "[diag] heap scan found nothing, job route enabled, falling back\n";
+    vlog() << "[diag] heap scan found nothing, job route enabled, falling back\n";
 
     auto& memory = attachment.memory();
     const auto base = memory.get_module_address();
@@ -211,16 +225,16 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
         const auto j18 = memory.read<std::uintptr_t>(job + 0x18);
         const auto j20 = memory.read<std::uintptr_t>(job + 0x20);
         const auto j148 = memory.read<std::uintptr_t>(job + 0x148);
-        std::cout << "[job] WaitingHybridScriptsJob=0x" << std::hex << job
+        vlog() << "[job] WaitingHybridScriptsJob=0x" << std::hex << job
                   << " raw:+0x18=0x" << j18 << " +0x20=0x" << j20
                   << " +0x148=0x" << j148 << std::dec << '\n';
 
         const auto is_low = [](std::uintptr_t value) { return value < 0x1000000000ULL; };
         if (j18 && is_low(j18))
-            std::cout << "[job] +0x18=0x" << std::hex << j18 << std::dec
+            vlog() << "[job] +0x18=0x" << std::hex << j18 << std::dec
                       << " is tagged/low (< 0x1000000000), not a heap pointer: 74q4 hop cannot traverse it\n";
         if (j20 && is_low(j20))
-            std::cout << "[job] +0x20=0x" << std::hex << j20 << std::dec
+            vlog() << "[job] +0x20=0x" << std::hex << j20 << std::dec
                       << " is tagged/low (< 0x1000000000), not a heap pointer\n";
 
         std::size_t heap_fields = 0;
@@ -239,11 +253,11 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
 
             ++heap_fields;
             const auto tt = memory.read<std::uint8_t>(value + offsets::luau_vm::gc_tt);
-            std::cout << "[job] +0x" << std::hex << off << "=0x" << value << std::dec
+            vlog() << "[job] +0x" << std::hex << off << "=0x" << value << std::dec
                       << " tt=" << static_cast<int>(tt);
             if (tt == kLuaTThread)
-                std::cout << " THREAD";
-            std::cout << '\n';
+                vlog() << " THREAD";
+            vlog() << '\n';
 
             for (const auto& hop : hops)
             {
@@ -253,7 +267,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
                 if (memory.read<std::uint8_t>(target + offsets::luau_vm::gc_tt) != kLuaTThread)
                     continue;
 
-                std::cout << "[job] THREAD via +0x" << std::hex << off << "=0x" << value
+                vlog() << "[job] THREAD via +0x" << std::hex << off << "=0x" << value
                           << " -> " << hop.first << " -> 0x" << target << std::dec << '\n';
             }
 
@@ -265,7 +279,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
             if (!pair_heap)
                 continue;
 
-            std::cout << "[shared] job+0x" << std::hex << off << "=0x" << value
+            vlog() << "[shared] job+0x" << std::hex << off << "=0x" << value
                       << " pair(0x" << sp_a << ",0x" << sp_b << ")" << std::dec << '\n';
 
             const std::array<std::uintptr_t, 2> blocks{sp_a, sp_b};
@@ -276,7 +290,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
                     continue;
 
                 const auto script_context = memory.read<std::uintptr_t>(shared + 0x28);
-                std::cout << "[shared] cb=0x" << std::hex << block
+                vlog() << "[shared] cb=0x" << std::hex << block
                           << " -> shared=0x" << shared
                           << " -> script_context=0x" << script_context << std::dec << '\n';
 
@@ -301,7 +315,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
                     if (!seen.insert(global_state).second)
                         continue;
 
-                    std::cout << "[+] gs[" << global_states.size() << "] script_context+0x"
+                    vlog() << "[+] gs[" << global_states.size() << "] script_context+0x"
                               << std::hex << hit.first << " lua_State=0x" << hit.second
                               << " global=0x" << global_state
                               << " layout={+0x" << layout.lua_state_global << ",+0x" << layout.global_state_mainthread << "}"
@@ -312,7 +326,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
             }
         }
 
-        std::cout << "[job] heap fields in 0x0..0x400: " << std::dec << heap_fields << '\n';
+        vlog() << "[job] heap fields in 0x0..0x400: " << std::dec << heap_fields << '\n';
 
         // Confirmed direct path: job+0x18 -> ptr+0x20 -> +0x148.
         // No longer terminal: the wide scan still runs so every validated
@@ -329,7 +343,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
                 tried.insert(candidate);
                 if (validate_lua_state(candidate, global_state, layout) && seen.insert(global_state).second)
                 {
-                    std::cout << "[+] gs[" << global_states.size() << "] direct job+0x18 -> +0x20 -> +0x148"
+                    vlog() << "[+] gs[" << global_states.size() << "] direct job+0x18 -> +0x20 -> +0x148"
                               << " lua_state=0x" << std::hex << candidate
                               << " global=0x" << global_state
                               << " layout={+0x" << layout.lua_state_global << ",+0x" << layout.global_state_mainthread << "}"
@@ -339,7 +353,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
                 }
                 else
                 {
-                    std::cout << "[diag] direct candidate 0x" << std::hex << candidate
+                    vlog() << "[diag] direct candidate 0x" << std::hex << candidate
                               << " did not validate (or was a duplicate)" << std::dec << '\n';
                 }
             }
@@ -359,7 +373,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
             vm_layout_t layout{};
             if (validate_lua_state(ptr, global_state, layout) && seen.insert(global_state).second)
             {
-                std::cout << "[+] gs[" << global_states.size() << "] job+0x" << std::hex << off
+                vlog() << "[+] gs[" << global_states.size() << "] job+0x" << std::hex << off
                           << " direct lua_state=0x" << ptr
                           << " global=0x" << global_state
                           << " layout={+0x" << layout.lua_state_global << ",+0x" << layout.global_state_mainthread << "}"
@@ -386,7 +400,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
 
                     if (validate_lua_state(candidate, global_state, layout) && seen.insert(global_state).second)
                     {
-                        std::cout << "[+] gs[" << global_states.size() << "] job+0x" << std::hex << off
+                        vlog() << "[+] gs[" << global_states.size() << "] job+0x" << std::hex << off
                                   << " -> +0x" << sc_off << " -> +0x" << l_off
                                   << " lua_state=0x" << candidate
                                   << " global=0x" << global_state
@@ -400,7 +414,7 @@ std::vector<std::uintptr_t> luau_vm_t::find_global_states()
         }
     }
 
-    std::cout << "[diag] find_global_states collected=" << std::dec << global_states.size()
+    vlog() << "[diag] find_global_states collected=" << std::dec << global_states.size()
               << " rejected_fakes=" << rejected_fakes
               << " log_rejects=" << (log_rejects ? "on" : "off") << '\n';
 
@@ -414,7 +428,7 @@ std::size_t luau_vm_t::scan_heap_for_global_states(std::vector<std::uintptr_t>& 
     const auto process = memory.get_process_handle();
     if (!process)
     {
-        std::cout << "[scan] no process handle, heap scan skipped\n";
+        vlog() << "[scan] no process handle, heap scan skipped\n";
         return 0;
     }
 
@@ -473,7 +487,7 @@ std::size_t luau_vm_t::scan_heap_for_global_states(std::vector<std::uintptr_t>& 
             ++regions;
             if (regions_logged < region_log_cap)
             {
-                std::cout << "[heap] region base=0x" << std::hex << base
+                vlog() << "[heap] region base=0x" << std::hex << base
                           << " size=0x" << region_size << std::dec << '\n';
                 ++regions_logged;
             }
@@ -531,7 +545,7 @@ std::size_t luau_vm_t::scan_heap_for_global_states(std::vector<std::uintptr_t>& 
 
                     if (candidate_logs < candidate_log_cap)
                     {
-                        std::cout << "[heap] candidate global=0x" << std::hex << gs
+                        vlog() << "[heap] candidate global=0x" << std::hex << gs
                                   << " mainthread=0x" << mainthread
                                   << " strt.hash=0x" << strt_hash
                                   << " allgcopages=0x" << allgcopages
@@ -552,12 +566,12 @@ std::size_t luau_vm_t::scan_heap_for_global_states(std::vector<std::uintptr_t>& 
 
                     if (!is_heap(allgcopages) && !is_heap(allpages))
                     {
-                        std::cout << "[heap] rejected 0x" << std::hex << gs << std::dec
+                        vlog() << "[heap] rejected 0x" << std::hex << gs << std::dec
                                   << ": both page lists are empty, not the GC-owning state\n";
                         continue;
                     }
 
-                    std::cout << "[+] gs[" << out.size() << "] global=0x" << std::hex << gs
+                    vlog() << "[+] gs[" << out.size() << "] global=0x" << std::hex << gs
                               << " mainthread=0x" << mainthread
                               << " strt.hash=0x" << strt_hash
                               << " allgcopages(0x" << offsets::luau_vm::global_state_allgcopages << ")=0x" << allgcopages
@@ -576,12 +590,12 @@ std::size_t luau_vm_t::scan_heap_for_global_states(std::vector<std::uintptr_t>& 
         address = next;
     }
 
-    std::cout << "[scan] regions=" << std::dec << regions
+    vlog() << "[scan] regions=" << std::dec << regions
               << " bytes_scanned=" << bytes_scanned
               << " candidates=" << candidates
               << " validated=" << validated << '\n';
     if (regions > regions_logged)
-        std::cout << "[scan] region log capped at " << regions_logged
+        vlog() << "[scan] region log capped at " << regions_logged
                   << " of " << regions << '\n';
 
     return validated;
@@ -610,7 +624,7 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
         if (!is_thread(target) || !found.insert(target).second)
             return;
 
-        std::cout << "[sc] THREAD " << tag << " +0x" << std::hex << off
+        vlog() << "[sc] THREAD " << tag << " +0x" << std::hex << off
                   << " -> lua_State=0x" << target << std::dec << '\n';
         threads.emplace_back(off, target);
     };
@@ -624,7 +638,7 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
             record(tag, off, memory.read<std::uintptr_t>(base + off));
     };
 
-    std::cout << "[sc] ScriptContext=0x" << std::hex << script_context << std::dec
+    vlog() << "[sc] ScriptContext=0x" << std::hex << script_context << std::dec
               << " sweep 0x0..0x800\n";
 
     for (std::uintptr_t off = 0x0; off <= 0x800; off += sizeof(std::uintptr_t))
@@ -636,12 +650,12 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
         const bool module_range = value >= 0x7ff000000000ULL;
         const auto tt = memory.read<std::uint8_t>(value + offsets::luau_vm::gc_tt);
 
-        std::cout << "[sc] +0x" << std::hex << off << "=0x" << value << std::dec
+        vlog() << "[sc] +0x" << std::hex << off << "=0x" << value << std::dec
                   << (module_range ? " module" : " heap")
                   << " tt=" << static_cast<int>(tt);
         if (tt == kLuaTThread)
-            std::cout << " THREAD";
-        std::cout << '\n';
+            vlog() << " THREAD";
+        vlog() << '\n';
 
         if (tt == kLuaTThread && found.insert(value).second)
             threads.emplace_back(off, value);
@@ -651,7 +665,7 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
         const auto sp_b = memory.read<std::uintptr_t>(value + 0x20);
         if (is_heap(sp_a) && is_heap(sp_b))
         {
-            std::cout << "[sc] pair at +0x" << std::hex << off
+            vlog() << "[sc] pair at +0x" << std::hex << off
                       << " = (0x" << sp_a << ",0x" << sp_b << ")" << std::dec << '\n';
 
             for (const auto block : {sp_a, sp_b})
@@ -663,7 +677,7 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
                 const auto p18 = memory.read<std::uintptr_t>(payload + 0x18);
                 const auto p28 = memory.read<std::uintptr_t>(payload + 0x28);
 
-                std::cout << "[sc] cb=0x" << std::hex << block << " -> payload=0x" << payload
+                vlog() << "[sc] cb=0x" << std::hex << block << " -> payload=0x" << payload
                           << " payload+0x18=0x" << p18 << " payload+0x28=0x" << p28
                           << std::dec << '\n';
 
@@ -675,7 +689,7 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
                     const auto inner = memory.read<std::uintptr_t>(p18 + 0x10);
                     if (is_heap(inner))
                     {
-                        std::cout << "[sc] payload+0x18 -> shared=0x" << std::hex << inner
+                        vlog() << "[sc] payload+0x18 -> shared=0x" << std::hex << inner
                                   << std::dec << '\n';
                         record("payload+0x18->+0x10+0x28", off,
                                memory.read<std::uintptr_t>(inner + 0x28));
@@ -691,13 +705,13 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
         if (!is_heap(n0) || !is_heap(n10))
             continue;
 
-        std::cout << "[sc] extra_space? +0x" << std::hex << off << "=0x" << value
+        vlog() << "[sc] extra_space? +0x" << std::hex << off << "=0x" << value
                   << " next=0x" << n0 << " prev=0x" << n10 << std::dec << '\n';
 
         const auto sp_ptr = memory.read<std::uintptr_t>(value + 0x18);
         const auto sp_cb = memory.read<std::uintptr_t>(value + 0x20);
 
-        std::cout << "[sc] extra_space.shared(0x" << std::hex << sp_ptr
+        vlog() << "[sc] extra_space.shared(0x" << std::hex << sp_ptr
                   << ",0x" << sp_cb << ")" << std::dec << '\n';
 
         const std::array<std::uintptr_t, 3> shared_candidates{
@@ -712,19 +726,22 @@ luau_vm_t::scan_script_context(std::uintptr_t script_context) const
                 continue;
 
             const auto sc = memory.read<std::uintptr_t>(shared + 0x28);
-            std::cout << "[sc] shared=0x" << std::hex << shared
+            vlog() << "[sc] shared=0x" << std::hex << shared
                       << " -> +0x28=0x" << sc << std::dec << '\n';
             record("shared+0x28", off, sc);
             sweep("shared+0x28", sc, 0x400);
         }
     }
 
-    std::cout << "[sc] threads found: " << std::dec << threads.size() << '\n';
+    vlog() << "[sc] threads found: " << std::dec << threads.size() << '\n';
     return threads;
 }
 
 void luau_vm_t::dump_proto_debugname(const char* tag, std::uintptr_t proto, std::uintptr_t global_state) const
 {
+    if (!verbose)
+        return;
+
     auto& memory = attachment.memory();
 
     const auto is_heap = [](std::uintptr_t value)
@@ -769,14 +786,14 @@ void luau_vm_t::dump_proto_debugname(const char* tag, std::uintptr_t proto, std:
     const auto active = memory.read<std::uint8_t>(global_state + offsets::luau_vm::global_state_ptrencactive);
     const auto inverted = ~encoded;
 
-    std::cout << "[name] " << tag << " proto=0x" << std::hex << proto
+    vlog() << "[name] " << tag << " proto=0x" << std::hex << proto
               << " debugname=0x" << encoded
               << " inverted=0x" << inverted
               << " ptrencactive=" << std::dec << static_cast<int>(active)
               << " key=[";
     for (std::size_t i = 0; i < key.size(); ++i)
-        std::cout << "0x" << std::hex << key[i] << (i + 1 < key.size() ? " " : "");
-    std::cout << std::dec << "]\n";
+        vlog() << "0x" << std::hex << key[i] << (i + 1 < key.size() ? " " : "");
+    vlog() << std::dec << "]\n";
 
     // PROTO_DEBUGNAME_ENC stores ~pointer while ptrencactive is set; the raw
     // field is then not dereferenceable, so the complement is the TString.
@@ -786,37 +803,40 @@ void luau_vm_t::dump_proto_debugname(const char* tag, std::uintptr_t proto, std:
 
     if (!is_heap(tstring))
     {
-        std::cout << "[name]   neither the field nor its complement is a heap pointer\n";
+        vlog() << "[name]   neither the field nor its complement is a heap pointer\n";
         return;
     }
 
     const auto hash = memory.read<std::uint32_t>(tstring + 0x10);
     const auto len = memory.read<std::uint32_t>(tstring + offsets::luau_vm::tstring_len);
 
-    std::cout << "[name]   tstring=0x" << std::hex << tstring
+    vlog() << "[name]   tstring=0x" << std::hex << tstring
               << " hash=0x" << hash << std::dec << " len=" << len << '\n';
 
     if (len == 0 || len > 64)
     {
-        std::cout << "[name]   len implausible for a debug name, bytes not read\n";
+        vlog() << "[name]   len implausible for a debug name, bytes not read\n";
         return;
     }
 
     std::array<std::uint8_t, 64> raw{};
     if (!memory.read_bytes(tstring + offsets::luau_vm::tstring_data, raw.data(), len))
     {
-        std::cout << "[name]   tstring data unreadable at +0x"
+        vlog() << "[name]   tstring data unreadable at +0x"
                   << std::hex << offsets::luau_vm::tstring_data << std::dec << '\n';
         return;
     }
 
-    std::cout << "[name]   decoded \"" << printable(raw.data(), len) << "\" hex="
+    vlog() << "[name]   decoded \"" << printable(raw.data(), len) << "\" hex="
               << hexbytes(raw.data(), len) << '\n';
 }
 
 void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto,
                                 std::int32_t skip_before, std::int32_t max_lines) const
 {
+    if (!verbose)
+        return;
+
     auto& memory = attachment.memory();
 
     const auto opname = [](int op) -> const char*
@@ -867,7 +887,7 @@ void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto,
 
     if (code < 0x10000 || code >= 0x7ff000000000ULL || sizecode <= 0 || sizecode > 8192)
     {
-        std::cout << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
+        vlog() << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
                   << " unreadable code (code=0x" << std::hex << code << std::dec
                   << " sizecode=" << sizecode << ")\n";
         return;
@@ -879,7 +899,7 @@ void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto,
     std::array<std::uint32_t, word_cap> words{};
     if (!memory.read_bytes(code, words.data(), static_cast<std::size_t>(words_n) * sizeof(std::uint32_t)))
     {
-        std::cout << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
+        vlog() << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
                   << " code bytes unreadable\n";
         return;
     }
@@ -908,7 +928,7 @@ void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto,
         return text;
     };
 
-    std::cout << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
+    vlog() << "[code] " << tag << " proto=0x" << std::hex << proto << std::dec
               << " sizecode=" << sizecode << " from=" << skip_before
               << " limit=" << max_lines << '\n';
 
@@ -931,29 +951,29 @@ void luau_vm_t::dump_proto_code(const char* tag, std::uintptr_t proto,
         const auto d = static_cast<std::int32_t>(word) >> 16;
 
         const auto* name = opname(op);
-        std::cout << "[code]   " << i << " op=" << op << ' ' << (name ? name : "?")
+        vlog() << "[code]   " << i << " op=" << op << ' ' << (name ? name : "?")
                   << " A=" << a << " C=" << c << " D=" << d;
 
         if (op == LOP_GETTABLEKS || op == LOP_SETTABLEKS || op == LOP_NAMECALL)
         {
             const auto key = kstring(c);
-            std::cout << " key=" << (key.empty() ? std::string("<k?") + std::to_string(c) + ">"
+            vlog() << " key=" << (key.empty() ? std::string("<k?") + std::to_string(c) + ">"
                                                  : std::string("\"") + key + "\"");
         }
         else if (op == LOP_GETIMPORT || op == LOP_LOADK)
         {
             const auto key = kstring(d);
-            std::cout << " k[" << d << "]=" << (key.empty() ? "<non-string>" : "\"" + key + "\"");
+            vlog() << " k[" << d << "]=" << (key.empty() ? "<non-string>" : "\"" + key + "\"");
         }
         else if (op == LOP_GETGLOBAL && i + 1 < words_n)
         {
             const auto aux = words[static_cast<std::size_t>(i) + 1];
             const auto key = kstring(static_cast<int>(aux & 0xffffff));
-            std::cout << " aux=k[" << (aux & 0xffffff) << "]="
+            vlog() << " aux=k[" << (aux & 0xffffff) << "]="
                       << (key.empty() ? "<non-string>" : "\"" + key + "\"");
         }
 
-        std::cout << '\n';
+        vlog() << '\n';
         i += width > 0 ? width : 1;
     }
 }
@@ -987,8 +1007,48 @@ std::string luau_vm_t::read_proto_debugname(std::uintptr_t proto, std::uintptr_t
     return name;
 }
 
+std::string luau_vm_t::read_proto_source(std::uintptr_t proto) const
+{
+    auto& memory = attachment.memory();
+
+    const auto is_heap = [](std::uintptr_t value)
+    {
+        return value >= 0x10000 && value < 0x7ff000000000ULL;
+    };
+
+    const auto raw = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_source);
+
+    // PROTO_SOURCE_ENC: the slot is either the TString* or its bitwise inverse
+    // depending on global_State.ptrencactive. Try both, take the one that
+    // reads back as a plausible TString.
+    for (const auto candidate : { raw, static_cast<std::uintptr_t>(~raw) })
+    {
+        if (!is_heap(candidate))
+            continue;
+
+        const auto len = memory.read<std::uint32_t>(candidate + offsets::luau_vm::tstring_len);
+        if (len == 0 || len > 512)
+            continue;
+
+        std::string text(len, '\0');
+        if (!memory.read_bytes(candidate + offsets::luau_vm::tstring_data, text.data(), len))
+            continue;
+
+        for (char& ch : text)
+            if (ch < 0x20 || ch > 0x7e)
+                ch = '.';
+
+        return text;
+    }
+
+    return {};
+}
+
 std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t closure, std::uintptr_t proto) const
 {
+    if (!verbose)
+        return 0;
+
     auto& memory = attachment.memory();
 
     const auto is_heap = [](std::uintptr_t value)
@@ -1013,7 +1073,7 @@ std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t clos
     const auto p_sizek = memory.read<std::int32_t>(proto + offsets::luau_vm::proto_sizek);
     const auto p_sizecode = memory.read<std::int32_t>(proto + offsets::luau_vm::proto_sizecode);
 
-    std::cout << "[proto] " << tag
+    vlog() << "[proto] " << tag
               << " closure=0x" << std::hex << closure << std::dec
               << " isc=" << static_cast<int>(closure_isc)
               << " cnups=" << static_cast<int>(closure_nups)
@@ -1027,19 +1087,19 @@ std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t clos
               << " sizek=" << p_sizek
               << " sizecode=" << p_sizecode << '\n';
 
-    std::cout << "[proto]   upvals:";
+    vlog() << "[proto]   upvals:";
     for (std::uintptr_t i = 0; i < 4 && i < closure_nups; ++i)
     {
         const auto slot = closure + offsets::luau_vm::closure_l_uprefs + i * offsets::luau_vm::tvalue_size;
         const auto tag_val = memory.read<std::int32_t>(slot + offsets::luau_vm::tvalue_tag);
         const auto raw = memory.read<std::uintptr_t>(slot);
-        std::cout << " [" << i << "] tag=" << tag_val << " raw=0x" << std::hex << raw << std::dec;
+        vlog() << " [" << i << "] tag=" << tag_val << " raw=0x" << std::hex << raw << std::dec;
     }
-    std::cout << '\n';
+    vlog() << '\n';
 
     if (!is_heap(p_k) || p_sizek <= 0 || p_sizek > 4096)
     {
-        std::cout << "[proto]   k pool unusable: k=" << (is_heap(p_k) ? "heap" : "not-heap")
+        vlog() << "[proto]   k pool unusable: k=" << (is_heap(p_k) ? "heap" : "not-heap")
                   << " sizek=" << p_sizek << " (proto_k=+0x" << std::hex
                   << offsets::luau_vm::proto_k << " proto_sizek=+0x"
                   << offsets::luau_vm::proto_sizek << std::dec << ")\n";
@@ -1055,34 +1115,34 @@ std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t clos
         const auto tag_val = memory.read<std::int32_t>(slot + offsets::luau_vm::tvalue_tag);
         const auto raw = memory.read<std::uintptr_t>(slot);
 
-        std::cout << "[proto]   k[" << i << "] tag=" << tag_val
+        vlog() << "[proto]   k[" << i << "] tag=" << tag_val
                   << " raw=0x" << std::hex << raw << std::dec;
 
         if (tag_val != kLuaTString)
         {
-            std::cout << '\n';
+            vlog() << '\n';
             continue;
         }
 
         if (!is_heap(raw))
         {
-            std::cout << " (string pointer not heap)\n";
+            vlog() << " (string pointer not heap)\n";
             continue;
         }
 
         const auto len = memory.read<std::uint32_t>(raw + offsets::luau_vm::tstring_len);
-        std::cout << " len=" << len;
+        vlog() << " len=" << len;
 
         if (len == 0 || len > 128)
         {
-            std::cout << " (len implausible)\n";
+            vlog() << " (len implausible)\n";
             continue;
         }
 
         std::string text(len, '\0');
         if (!memory.read_bytes(raw + offsets::luau_vm::tstring_data, text.data(), len))
         {
-            std::cout << " (unreadable)\n";
+            vlog() << " (unreadable)\n";
             continue;
         }
 
@@ -1090,7 +1150,7 @@ std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t clos
             if (ch < 0x20 || ch > 0x7e)
                 ch = '.';
 
-        std::cout << " \"" << text << "\"\n";
+        vlog() << " \"" << text << "\"\n";
         ++strings_read;
     }
 
@@ -1139,6 +1199,8 @@ bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr, std::uintptr_t closu
     const auto utag = memory.read<std::uint8_t>(up0 + offsets::luau_vm::udata_tag);
     const auto ulen = memory.read<std::int32_t>(up0 + offsets::luau_vm::udata_len);
     const auto source_raw = memory.read<std::uintptr_t>(proto_addr + offsets::luau_vm::proto_source);
+    const auto source_text = read_proto_source(proto_addr);
+    const bool source_match = source_text.find("Berreta.Gun") != std::string::npos;
 
     ++struct_probed;
     ++struct_hits;
@@ -1164,13 +1226,13 @@ bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr, std::uintptr_t closu
 
         std::cout << "[filter]   source raw=0x" << std::hex << source_raw
                   << " neg=0x" << (~source_raw) << std::dec
-                  << " tstring=" << (is_heap(source_raw) ? "raw"
-                                    : (is_heap(~source_raw) ? "inverted" : "none"))
+                  << " decoded=\"" << (source_text.empty() ? "<none>" : source_text) << "\""
+                  << " match=" << (source_match ? "Berreta.Gun" : "-")
                   << '\n';
     }
     else if (struct_hits == filter_line_cap + 1)
     {
-        std::cout << "[filter] further structural hits logged silently\n";
+        vlog() << "[filter] further structural hits logged silently\n";
     }
 
     if (struct_hits <= dump_cap)
@@ -1267,7 +1329,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     std::size_t newly_hooked = 0;
     auto& memory = attachment.memory();
     const auto global_states = find_global_states();
-    std::cout << "[scan] entered, global_states=" << global_states.size()
+    vlog() << "[scan] entered, global_states=" << global_states.size()
               << " cached_layout.valid=" << (cached_layout.valid ? "true" : "false")
               << " global=0x" << std::hex << cached_layout.lua_state_global
               << " mt=0x" << cached_layout.global_state_mainthread << std::dec << '\n';
@@ -1277,7 +1339,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
     if (cached_layout.lua_state_global != offsets::luau_vm::lua_state_global)
     {
-        std::cout << "[scan] bailing: cached_layout.lua_state_global mismatch\n";
+        vlog() << "[scan] bailing: cached_layout.lua_state_global mismatch\n";
         return 0;
     }
 
@@ -1365,22 +1427,22 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
         const auto gs_allgcopages = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_allgcopages);
         const auto gs_sweepgcopage = memory.read<std::uintptr_t>(global_state + offsets::luau_vm::global_state_sweepgcopage);
 
-        std::cout << "[gs] [" << gs_index << "] global=0x" << std::hex << global_state
+        vlog() << "[gs] [" << gs_index << "] global=0x" << std::hex << global_state
                   << " +0x000=0x" << memory.read<std::uintptr_t>(global_state + 0x0)
                   << " +0x008=0x" << memory.read<std::uintptr_t>(global_state + 0x8)
                   << " +0x010=0x" << memory.read<std::uintptr_t>(global_state + 0x10)
                   << " +0x018=0x" << memory.read<std::uintptr_t>(global_state + 0x18) << std::dec << '\n';
-        std::cout << "[gs] [" << gs_index << "] strt.hash=0x" << std::hex << strt_hash
+        vlog() << "[gs] [" << gs_index << "] strt.hash=0x" << std::hex << strt_hash
                   << " cb.userdata=0x" << cb_userdata
                   << " cb.onallocate=0x" << cb_onallocate
                   << " mainthread=0x" << mainthread << std::dec
                   << " strt.nuse=" << strt_nuse << '\n';
-        std::cout << "[gs] [" << gs_index << "] allpages=+0x" << std::hex
+        vlog() << "[gs] [" << gs_index << "] allpages=+0x" << std::hex
                   << offsets::luau_vm::global_state_allpages << "=0x" << gs_allpages
                   << " allgcopages=+0x" << offsets::luau_vm::global_state_allgcopages << "=0x" << gs_allgcopages
                   << " sweepgcopage=+0x" << offsets::luau_vm::global_state_sweepgcopage << "=0x" << gs_sweepgcopage
                   << std::dec << '\n';
-        std::cout << "[gs] [" << gs_index << "] verdict: strt=" << (strt_hash ? "live" : "zero")
+        vlog() << "[gs] [" << gs_index << "] verdict: strt=" << (strt_hash ? "live" : "zero")
                   << " cb=" << ((cb_userdata || cb_onallocate) ? "live" : "zero")
                   << " gc_list=" << ((gs_allpages || gs_allgcopages) ? "live" : "zero") << '\n';
 
@@ -1441,7 +1503,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
             ++shape_scan_near;
             if (shape_scan_near <= 8)
             {
-                std::cout << "[gs] [" << gs_index << "] near-miss +0x" << std::hex << gso
+                vlog() << "[gs] [" << gs_index << "] near-miss +0x" << std::hex << gso
                           << "=0x" << value << std::dec
                           << " size=" << ps << " block_size=" << bs << " busy=" << bb << '\n';
             }
@@ -1450,25 +1512,25 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
         const auto report_head = [&](const char* label, std::uintptr_t field)
         {
             const auto value = memory.read<std::uintptr_t>(global_state + field);
-            std::cout << "[gs] [" << gs_index << "] head " << label << " +0x" << std::hex << field
+            vlog() << "[gs] [" << gs_index << "] head " << label << " +0x" << std::hex << field
                       << "=0x" << value << std::dec
                       << " shaped=" << (page_shaped(value) ? "yes" : "no");
 
             if (value >= 0x10000 && value < 0x7ff000000000ULL)
             {
-                std::cout << " size=" << memory.read<std::int32_t>(value + offsets::luau_vm::page_size)
+                vlog() << " size=" << memory.read<std::int32_t>(value + offsets::luau_vm::page_size)
                           << " block_size=" << memory.read<std::int32_t>(value + offsets::luau_vm::page_block_size)
                           << " busy=" << memory.read<std::int32_t>(value + offsets::luau_vm::page_busy_blocks);
             }
 
-            std::cout << '\n';
+            vlog() << '\n';
         };
 
         report_head("sweepgcopage", offsets::luau_vm::global_state_sweepgcopage);
         report_head("allpages", offsets::luau_vm::global_state_allpages);
         report_head("allgcopages", offsets::luau_vm::global_state_allgcopages);
 
-        std::cout << "[scan] global_state=0x" << std::hex << global_state << std::dec
+        vlog() << "[scan] global_state=0x" << std::hex << global_state << std::dec
                   << " page_heads=" << heads.size()
                   << " shape_scan_hits=" << shape_scan_hits
                   << " shape_scan_near=" << shape_scan_near << '\n';
@@ -1488,7 +1550,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
         {
             if (!page_shaped(head.address))
             {
-                std::cout << "[scan] head " << head.label << " +0x" << std::hex << head.field
+                vlog() << "[scan] head " << head.label << " +0x" << std::hex << head.field
                           << "=0x" << head.address << std::dec << " not page-shaped, skipped\n";
                 continue;
             }
@@ -1512,7 +1574,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
                     if (!first_page_logged)
                     {
-                        std::cout << "[scan] head page 0x" << std::hex << page
+                        vlog() << "[scan] head page 0x" << std::hex << page
                                   << " +0x0=0x" << memory.read<std::uintptr_t>(page + 0x0)
                                   << " +0x8=0x" << memory.read<std::uintptr_t>(page + 0x8)
                                   << " +0x10=0x" << memory.read<std::uintptr_t>(page + 0x10)
@@ -1523,7 +1585,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
                     if (pages_this_state < 20)
                     {
-                        std::cout << "[scan] page[" << pages_this_state << "] src=" << head.label
+                        vlog() << "[scan] page[" << pages_this_state << "] src=" << head.label
                                   << " via=" << link.second
                                   << " addr=0x" << std::hex << page << std::dec
                                   << " size=" << page_size << " block_size=" << block_size
@@ -1624,12 +1686,14 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
                             if (fn_const_hit <= 64)
                             {
-                                std::cout << "[shape] proto=0x" << std::hex << proto << std::dec
+                                const auto src = read_proto_source(proto);
+                                vlog() << "[shape] proto=0x" << std::hex << proto << std::dec
                                           << " words=" << words
                                           << " mul=" << muls << " add=" << adds << " sub=" << subs
                                           << " div=" << divs << " call=" << calls
                                           << " ret=" << rets
-                                          << " nups=" << static_cast<int>(nups) << '\n';
+                                          << " nups=" << static_cast<int>(nups)
+                                          << " src=\"" << (src.empty() ? "<none>" : src) << "\"\n";
                             }
 
                             if (code_dumps < proto_dump_cap)
@@ -1641,8 +1705,13 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
                             if (muls + adds + subs + divs < 2 || rets == 0)
                                 continue;
 
+                            const auto cand_src = read_proto_source(proto);
                             std::cout << "[shape]   arithmetic candidate proto=0x"
-                                      << std::hex << proto << std::dec << '\n';
+                                      << std::hex << proto << std::dec
+                                      << " src=\"" << (cand_src.empty() ? "<none>" : cand_src) << "\""
+                                      << (cand_src.find("Berreta.Gun") != std::string::npos
+                                              ? " MATCH" : "")
+                                      << '\n';
                             shape_candidates.push_back(proto);
                         }
                     }
@@ -1656,7 +1725,9 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     if (shape_candidates.size() == 1)
     {
         const auto proto = shape_candidates.front();
-        std::cout << "[hook] single arithmetic candidate, hooking proto=0x" << std::hex << proto << std::dec << '\n';
+        const auto src = read_proto_source(proto);
+        std::cout << "[hook] single arithmetic candidate, hooking proto=0x" << std::hex << proto
+                  << " src=\"" << (src.empty() ? "<none>" : src) << "\"" << std::dec << '\n';
 
         if (!hooked_protos.contains(proto) && hook_proto(proto))
         {
@@ -1671,26 +1742,34 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
     }
     else if (shape_candidates.size() > 1)
     {
-        std::cout << "[hook] skipped: " << shape_candidates.size()
+        vlog() << "[hook] skipped: " << shape_candidates.size()
                   << " arithmetic candidates, refine the filter from the [shape]/[code] lines\n";
+        for (const auto proto : shape_candidates)
+        {
+            const auto src = read_proto_source(proto);
+            vlog() << "[hook]   candidate proto=0x" << std::hex << proto << std::dec
+                      << " src=\"" << (src.empty() ? "<none>" : src) << "\""
+                      << (src.find("Berreta.Gun") != std::string::npos ? " MATCH" : "")
+                      << '\n';
+        }
     }
     else
     {
-        std::cout << "[hook] skipped: no arithmetic candidate in the structural set\n";
+        vlog() << "[hook] skipped: no arithmetic candidate in the structural set\n";
     }
 
-    std::cout << "[scan] finished: newly_hooked=" << newly_hooked
+    vlog() << "[scan] finished: newly_hooked=" << newly_hooked
               << " pages_walked=" << pages_walked
               << " blocks_checked=" << blocks_checked << '\n';
 
-    std::cout << "[stats] functions=" << fn_blocks
+    vlog() << "[stats] functions=" << fn_blocks
               << " isc0=" << fn_isc0
               << " isc1=" << fn_isc1
               << " nups13=" << fn_nups13
               << " up0_tt8=" << fn_up0_ud
               << " const_hit=" << fn_const_hit << '\n';
 
-    std::cout << "[proto] census nups13_seen=" << nups13_seen
+    vlog() << "[proto] census nups13_seen=" << nups13_seen
               << " dumps=" << nups13_dumps
               << " up0_ud_seen=" << up0ud_seen
               << " up0_ud_dumps=" << up0ud_dumps
@@ -1698,7 +1777,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
               << " code_dumps=" << code_dumps
               << " string_slots_in_dumps=" << dump_strings << '\n';
 
-    std::cout << "[proto] structural scan probed=" << struct_probed
+    vlog() << "[proto] structural scan probed=" << struct_probed
               << " hits=" << struct_hits
               << " arithmetic_candidates=" << shape_candidates.size() << '\n';
 
@@ -1718,15 +1797,15 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
         return ordered;
     };
 
-    std::cout << "[stats] nups histogram (isc=0):";
+    vlog() << "[stats] nups histogram (isc=0):";
     for (const auto& [count, nups] : top_counts(nups_hist, 12))
-        std::cout << ' ' << nups << ':' << count;
-    std::cout << '\n';
+        vlog() << ' ' << nups << ':' << count;
+    vlog() << '\n';
 
-    std::cout << "[stats] up0 tt histogram (isc=0, nups>0):";
+    vlog() << "[stats] up0 tt histogram (isc=0, nups>0):";
     for (const auto& [count, tt] : top_counts(up0_hist, 12))
-        std::cout << ' ' << tt << ':' << count;
-    std::cout << '\n';
+        vlog() << ' ' << tt << ':' << count;
+    vlog() << '\n';
 
     return newly_hooked;
 }

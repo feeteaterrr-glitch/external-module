@@ -8,12 +8,14 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace
@@ -201,8 +203,18 @@ namespace
     }
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    bool verbose = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string_view arg = argv[i];
+        if (arg == "-v" || arg == "--verbose")
+            verbose = true;
+    }
+    if (!verbose)
+        verbose = std::getenv("CORESPLOIT_VERBOSE") != nullptr;
+
     memory_t memory;
     attachment_t attachment(memory);
     if (!attachment.attach("RobloxPlayerBeta.exe"))
@@ -219,8 +231,10 @@ int main()
     const std::string source{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
 
     luau_vm_t vm(attachment);
+    vm.set_verbose(verbose);
 
-    dump_module_diagnostics(attachment, vm);
+    if (verbose)
+        dump_module_diagnostics(attachment, vm);
 
     executor_t executor(attachment);
     std::string error;
