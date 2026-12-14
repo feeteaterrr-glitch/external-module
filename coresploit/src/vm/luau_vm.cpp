@@ -758,7 +758,7 @@ void luau_vm_t::dump_proto_debugname(const char* tag, std::uintptr_t proto, std:
         return out;
     };
 
-    const auto debugname = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_debugname);
+    const auto encoded = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_debugname);
 
     std::array<std::uint64_t, 4> key{};
     for (std::size_t i = 0; i < key.size(); ++i)
@@ -766,25 +766,33 @@ void luau_vm_t::dump_proto_debugname(const char* tag, std::uintptr_t proto, std:
             global_state + offsets::luau_vm::global_state_ptrenckey + i * sizeof(std::uint64_t));
 
     const auto active = memory.read<std::uint8_t>(global_state + offsets::luau_vm::global_state_ptrencactive);
+    const auto inverted = ~encoded;
 
     std::cout << "[name] " << tag << " proto=0x" << std::hex << proto
-              << " debugname=0x" << debugname
+              << " debugname=0x" << encoded
+              << " inverted=0x" << inverted
               << " ptrencactive=" << std::dec << static_cast<int>(active)
               << " key=[";
     for (std::size_t i = 0; i < key.size(); ++i)
         std::cout << "0x" << std::hex << key[i] << (i + 1 < key.size() ? " " : "");
     std::cout << std::dec << "]\n";
 
-    if (!is_heap(debugname))
+    // PROTO_DEBUGNAME_ENC stores ~pointer while ptrencactive is set; the raw
+    // field is then not dereferenceable, so the complement is the TString.
+    auto tstring = active ? inverted : encoded;
+    if (!is_heap(tstring))
+        tstring = active ? encoded : inverted;
+
+    if (!is_heap(tstring))
     {
-        std::cout << "[name]   debugname is not a heap pointer\n";
+        std::cout << "[name]   neither the field nor its complement is a heap pointer\n";
         return;
     }
 
-    const auto hash = memory.read<std::uint32_t>(debugname + 0x10);
-    const auto len = memory.read<std::uint32_t>(debugname + offsets::luau_vm::tstring_len);
+    const auto hash = memory.read<std::uint32_t>(tstring + 0x10);
+    const auto len = memory.read<std::uint32_t>(tstring + offsets::luau_vm::tstring_len);
 
-    std::cout << "[name]   tstring=0x" << std::hex << debugname
+    std::cout << "[name]   tstring=0x" << std::hex << tstring
               << " hash=0x" << hash << std::dec << " len=" << len << '\n';
 
     if (len == 0 || len > 64)
@@ -794,25 +802,44 @@ void luau_vm_t::dump_proto_debugname(const char* tag, std::uintptr_t proto, std:
     }
 
     std::array<std::uint8_t, 64> raw{};
-    if (!memory.read_bytes(debugname + offsets::luau_vm::tstring_data, raw.data(), len))
+    if (!memory.read_bytes(tstring + offsets::luau_vm::tstring_data, raw.data(), len))
     {
         std::cout << "[name]   tstring data unreadable at +0x"
                   << std::hex << offsets::luau_vm::tstring_data << std::dec << '\n';
         return;
     }
 
-    std::cout << "[name]   raw  \"" << printable(raw.data(), len) << "\" hex="
+    std::cout << "[name]   decoded \"" << printable(raw.data(), len) << "\" hex="
               << hexbytes(raw.data(), len) << '\n';
+}
 
-    std::array<std::uint8_t, 64> xored{};
-    for (std::size_t i = 0; i < len; ++i)
+std::string luau_vm_t::read_proto_debugname(std::uintptr_t proto, std::uintptr_t global_state) const
+{
+    auto& memory = attachment.memory();
+
+    const auto is_heap = [](std::uintptr_t value)
     {
-        const auto byte = static_cast<std::uint8_t>((key[(i / 8) & 3] >> ((i & 7) * 8)) & 0xff);
-        xored[i] = static_cast<std::uint8_t>(raw[i] ^ byte);
-    }
+        return value >= 0x10000 && value < 0x7ff000000000ULL;
+    };
 
-    std::cout << "[name]   xor32 \"" << printable(xored.data(), len) << "\" hex="
-              << hexbytes(xored.data(), len) << '\n';
+    const auto encoded = memory.read<std::uintptr_t>(proto + offsets::luau_vm::proto_debugname);
+    const auto active = memory.read<std::uint8_t>(global_state + offsets::luau_vm::global_state_ptrencactive);
+
+    auto tstring = active ? ~encoded : encoded;
+    if (!is_heap(tstring))
+        tstring = active ? encoded : ~encoded;
+    if (!is_heap(tstring))
+        return {};
+
+    const auto len = memory.read<std::uint32_t>(tstring + offsets::luau_vm::tstring_len);
+    if (len == 0 || len > 128)
+        return {};
+
+    std::string name(len, '\0');
+    if (!memory.read_bytes(tstring + offsets::luau_vm::tstring_data, name.data(), len))
+        return {};
+
+    return name;
 }
 
 std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t closure, std::uintptr_t proto) const
@@ -925,18 +952,18 @@ std::size_t luau_vm_t::dump_proto_constants(const char* tag, std::uintptr_t clos
     return strings_read;
 }
 
-bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
+bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr, std::uintptr_t global_state) const
 {
     if (proto_addr < 0x10000)
         return false;
 
     auto& memory = attachment.memory();
-    const auto nups = memory.read<std::uint8_t>(proto_addr + offsets::luau_vm::proto_nups);
-    if (nups != kGetSprdNups)
-        return false;
 
-    const auto numparams = memory.read<std::uint8_t>(proto_addr + 0x4);
-    if (numparams < 2)
+    // Filter is the decoded debug name, matching the original script's
+    // debug.getinfo(v).name == "getSPRD". The constant pool never contains
+    // "BulletSettings": that lookup goes through the metatable __index.
+    const auto name = read_proto_debugname(proto_addr, global_state);
+    if (name.find("getSPRD") == std::string::npos)
         return false;
 
     const auto k_ptr = memory.read<std::uintptr_t>(proto_addr + offsets::luau_vm::proto_k);
@@ -946,42 +973,47 @@ bool luau_vm_t::is_getsprd_proto(std::uintptr_t proto_addr) const
     if (k_ptr < 0x10000 || code_ptr < 0x10000 || sizek <= 0 || sizek > 4096 || sizecode <= 0 || sizecode > 8192)
         return false;
 
-    // Identify by constant pool only: the original script does
-    // debug.getinfo(v).name == "getSPRD", and the body reads
-    // config.BulletSettings.Velocity, so both keys are string constants in k
-    // regardless of the closure's nups or upvalue types.
+    std::cout << "[filter] debugname=\"" << name << "\" proto=0x"
+              << std::hex << proto_addr << std::dec
+              << " nups=" << static_cast<int>(memory.read<std::uint8_t>(proto_addr + offsets::luau_vm::proto_nups))
+              << " sizek=" << sizek << " sizecode=" << sizecode;
+
+    // Confirmation only: report whether the velocity keys sit in k as well.
     std::vector<std::uint8_t> k_buf(static_cast<std::size_t>(sizek) * offsets::luau_vm::tvalue_size);
-    if (!memory.read_bytes(k_ptr, k_buf.data(), k_buf.size()))
-        return false;
-
-    for (std::int32_t i = 0; i < sizek; ++i)
+    if (memory.read_bytes(k_ptr, k_buf.data(), k_buf.size()))
     {
-        const auto* slot = k_buf.data() + static_cast<std::size_t>(i) * offsets::luau_vm::tvalue_size;
-        const auto tt = *reinterpret_cast<const std::int32_t*>(slot + offsets::luau_vm::tvalue_tag);
-        if (tt != kLuaTString)
-            continue;
+        bool bullet = false;
+        bool velocity = false;
 
-        const auto tstr = *reinterpret_cast<const std::uintptr_t*>(slot);
-        if (tstr < 0x10000)
-            continue;
-
-        const auto len = memory.read<std::uint32_t>(tstr + offsets::luau_vm::tstring_len);
-        if (len != 14 && len != 8)
-            continue;
-
-        std::string str(len, '\0');
-        if (!memory.read_bytes(tstr + offsets::luau_vm::tstring_data, str.data(), len))
-            continue;
-
-        if (str == "BulletSettings" || str == "Velocity")
+        for (std::int32_t i = 0; i < sizek; ++i)
         {
-            std::cout << "[filter] k[" << i << "]=\"" << str << "\" proto=0x"
-                      << std::hex << proto_addr << std::dec << '\n';
-            return true;
+            const auto* slot = k_buf.data() + static_cast<std::size_t>(i) * offsets::luau_vm::tvalue_size;
+            const auto tt = *reinterpret_cast<const std::int32_t*>(slot + offsets::luau_vm::tvalue_tag);
+            if (tt != kLuaTString)
+                continue;
+
+            const auto tstr = *reinterpret_cast<const std::uintptr_t*>(slot);
+            if (tstr < 0x10000)
+                continue;
+
+            const auto len = memory.read<std::uint32_t>(tstr + offsets::luau_vm::tstring_len);
+            if (len != 14 && len != 8)
+                continue;
+
+            std::string str(len, '\0');
+            if (!memory.read_bytes(tstr + offsets::luau_vm::tstring_data, str.data(), len))
+                continue;
+
+            bullet = bullet || str == "BulletSettings";
+            velocity = velocity || str == "Velocity";
         }
+
+        std::cout << " k{BulletSettings=" << (bullet ? "yes" : "no")
+                  << " Velocity=" << (velocity ? "yes" : "no") << '}';
     }
 
-    return false;
+    std::cout << '\n';
+    return true;
 }
 
 bool luau_vm_t::hook_proto(std::uintptr_t proto_addr)
@@ -1320,7 +1352,7 @@ std::size_t luau_vm_t::scan_and_hook_getsprd()
 
                             if (!probed_protos.insert(proto).second)
                                 continue;
-                            if (!is_getsprd_proto(proto))
+                            if (!is_getsprd_proto(proto, global_state))
                                 continue;
 
                             ++fn_const_hit;

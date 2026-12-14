@@ -3,6 +3,7 @@
 #include "attachment/attach.h"
 
 #include <cstdint>
+#include <string>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -59,7 +60,8 @@ private:
     std::size_t scan_heap_for_global_states(std::vector<std::uintptr_t>& out, std::unordered_set<std::uintptr_t>& seen);
     std::size_t dump_proto_constants(const char* tag, std::uintptr_t closure, std::uintptr_t proto) const;
     void dump_proto_debugname(const char* tag, std::uintptr_t proto, std::uintptr_t global_state) const;
-    bool is_getsprd_proto(std::uintptr_t proto_addr) const;
+    std::string read_proto_debugname(std::uintptr_t proto, std::uintptr_t global_state) const;
+    bool is_getsprd_proto(std::uintptr_t proto_addr, std::uintptr_t global_state) const;
     bool hook_proto(std::uintptr_t proto_addr);
 
     attachment_t& attachment;
